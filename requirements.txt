@@ -1,0 +1,6 @@
+rich
+prompt_toolkit
+# Only for the Google Sheets option
+gspread
+# Only for the Excel file option
+openpyxl
