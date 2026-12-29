@@ -39,14 +39,66 @@ You need Python 3.12 or newer and the `kite` program.
 Paper mode still reads your account (margins, holdings), so it needs a login.
 If `kite` is not on your PATH, set the `KITE_BIN` environment variable to its full path.
 
-### PyPI package
+## Install from PyPI
 
-`pip install kite-cli-trader` installs version **0.0.1, which is older than this source and
-behaves differently**: with no option it only previews orders, and `--live` sends real ones.
-It has no paper account. Use the source for everything described here.
+Install the `kite` program and log in first (steps 1 and 2 above), then:
 
-A release built from this source provides `kite-cli-trader` (**LIVE**) and `kite-cli-trader --paper`.
-Extras: `[sheets]` for Google Sheets, `[excel]` for Excel files.
+```sh
+pip install -U kite-cli-trader
+pip install -U "kite-cli-trader[sheets,excel]"   # for Google Sheets and Excel
+```
+
+Save this as `Kite_cli.py` in your trading folder:
+
+```python
+"""
+pip install -U kite-cli-trader
+
+Run : 
+    python Kite_cli.py            LIVE: orders are real    or
+    python Kite_cli.py --paper    paper trade: real prices, simulated orders.
+"""
+
+from kite_cli_trader.app import run
+
+PRESS_ENTER                 = False             # After a result:     False = the menu returns by itself,     True  = wait for "Press Enter for the menu..."
+MOUSE                       = True              # True = click menus with the mouse,  False = keyboard only (mouse wheel scrolls as usual)
+
+CHARGES                     = True              # True = show brokerage + taxes and net P&L (live and paper),  False = hide
+enable_logging              = False             # Toggle True to enable logging
+
+
+order_data = {
+    "segment"               : "NSE",            # NSE or NFO
+    "product_type"          : "MIS",            # MIS, CNC or NRML
+    "side"                  : "BUY",            # BUY or SELL
+    "entry_order_type"      : "LIMIT",          # LIMIT or MARKET
+    "sl_type"               : "SL-M",           # choose: "SL" or "SL-M"
+
+    "symbol"                : "IDEA",           # e.g. "IDEA", "RELIANCE", or "NIFTY24JUL20000CE"
+    "quantity"              : 1,                # Must match lot size for options; 1+ for stocks
+    "entry_price"           : 10.40,            # Only used if LIMIT order
+    "target_price"          : 11.00,
+    "stop_loss_trigger"     : 10.22,
+    "stop_loss_limit"       : 10.20,            # only used if SL (not SL-M)
+}
+
+if __name__ == "__main__":
+    run(order_data, PRESS_ENTER, enable_logging, CHARGES, MOUSE)
+```
+
+```sh
+python Kite_cli.py --paper    # paper trade
+python Kite_cli.py            # LIVE: orders are real
+```
+
+Trade files, credentials, logs and the paper account are looked for in the folder you run it from.
+
+You can also run `kite-cli-trader` (**LIVE**) or `kite-cli-trader --paper`, which reads
+`order.json` for "Use Code Input".
+
+**Upgrade old installs.** Version 0.0.1 worked differently (`--live` was needed to trade).
+With the current version, no option means **LIVE**.
 
 ## Menu
 
@@ -104,7 +156,7 @@ For a BUY: stop-loss < entry < target. For a SELL: target < entry < stop-loss.
 
 ### Where "Use Code Input" reads from
 
-- `python main.py`: the `order_data` block in `main.py`.
+- `python main.py` or `Kite_cli.py`: the `order_data` block in that file.
 - `kite-cli-trader` command: `order.json` in the folder you run it from.
 
 ```json
@@ -168,7 +220,7 @@ as live, including the order book, modify, cancel, trades, positions and the Das
 | `CHARGES` | `True` | Show Kite's estimated charges and net P&L |
 | `MOUSE` | `True` | `False` leaves the mouse for scrolling and selecting text |
 
-These apply to `python main.py`. The `kite-cli-trader` command uses `CHARGES` and `MOUSE` on,
+These apply to `main.py` and `Kite_cli.py`. The `kite-cli-trader` command uses `CHARGES` and `MOUSE` on,
 the other two off. DP charges on delivery sells are not included.
 
 The log holds this program's messages, the `kite` commands run and replies to live orders.
