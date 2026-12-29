@@ -24,10 +24,10 @@ order_data = {
 
     "symbol"                : "IDEA"    ,       # e.g. "IDEA", "RELIANCE", or "NIFTY24JUL20000CE"
     "quantity"              : 1         ,       # Must match lot size for options; 1+ for stocks
-    "entry_price"           : 7.34      ,       # Only used if LIMIT order
-    "target_price"          : 7.45      ,
-    "stop_loss_trigger"     : 7.28      ,
-    "stop_loss_limit"       : 7.27              # only used if SL (not SL-M)
+    "entry_price"           : 10.50     ,       # Only used if LIMIT order
+    "target_price"          : 11.00     ,
+    "stop_loss_trigger"     : 10.26     ,
+    "stop_loss_limit"       : 10.25             # only used if SL (not SL-M)
 }
 
 if __name__ == "__main__":
