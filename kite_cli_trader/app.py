@@ -1,10 +1,16 @@
-"""Start-up for `python main.py` and the `kite-cli-trader` command."""
+"""Start-up for `python kite_cli.py` and the `kite-cli-trader` command."""
 import json
 import os
 import sys
 
-from . import background, dashboard, holidays, killswitch, logs, notify, orders, recover, toolbox, ui
-from .kite import Kite
+from .core import logs
+from .features import dashboard
+from .market import holidays
+from .safety import killswitch, notify
+from .trading import background, recover
+from .trading.orders import basics
+from .ui import common as ui, menus
+from .core.kite import Kite
 
 ORDER_FILE = "order.json"  # read by the command, from the folder you run it in
 
@@ -46,7 +52,7 @@ def run(order_data, press_enter=False, enable_logging=False, charges=True, mouse
     os.system("")  # turns on colours in the Windows console
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     notify.install("--paper" not in options)  # before logging, so menus stay out of the log
-    year = orders.datetime.now(orders.IST).year
+    year = basics.datetime.now(basics.IST).year
     if not holidays.year_listed(year):
         print(f"⚠️  No {year} holidays listed. Add them to {holidays.FILE}.")
     if enable_logging:
@@ -57,11 +63,11 @@ def run(order_data, press_enter=False, enable_logging=False, charges=True, mouse
                 charges=charges)
     try:
         if "--kill" in options:  # nothing may delay the kill switch
-            toolbox.run(kite, killswitch.run)
+            menus.run(kite, killswitch.run)
         startup_check(kite)
         recover.run(kite, order_data)
         background.start(kite)
-        toolbox.main_menu(kite, order_data)
+        menus.main_menu(kite, order_data)
     except (KeyboardInterrupt, EOFError):
         print()
     finally:

@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.venv/
+
+# keys, account figures and saved trades
+credentials/
+logs/
+Output/
+order.json

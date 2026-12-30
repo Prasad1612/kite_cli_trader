@@ -5,8 +5,11 @@ from datetime import datetime
 
 import pytest
 
-from kite_cli_trader import kite as kite_module
-from kite_cli_trader import orders, paper, ui
+from kite_cli_trader.core import kite as kite_module, paper
+from kite_cli_trader.trading import background
+from kite_cli_trader.trading.auto import store
+from kite_cli_trader.trading.orders import basics
+from kite_cli_trader.ui import common as ui
 
 OPEN_TIME = datetime(2026, 12, 29, 11, 0, tzinfo=paper.IST)  # a Tuesday
 
@@ -97,7 +100,7 @@ def fake(monkeypatch, tmp_path):
         if len(waits) > 100:
             pytest.fail("still waiting after 100 polls")
 
-    monkeypatch.setattr(orders.time, "sleep", sleep)
+    monkeypatch.setattr(basics.time, "sleep", sleep)
     monkeypatch.setattr(ui, "hold", False)
     monkeypatch.chdir(tmp_path)  # the paper book and CSV files stay out of your project
     return exchange
@@ -127,3 +130,21 @@ def live():
 @pytest.fixture
 def practice():
     return kite_module.Kite(live=False)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Auto Trader sees the same frozen time."""
+    monkeypatch.setattr(store, "now", lambda: OPEN_TIME)
+
+
+@pytest.fixture
+def market_clock(clock, monkeypatch):
+    """Frozen time, and the market is open."""
+    monkeypatch.setattr(basics, "market_open", lambda: True)
+
+
+@pytest.fixture
+def clean_notes():
+    background._notes.clear()
+    background._said.clear()
