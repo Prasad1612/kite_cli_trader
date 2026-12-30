@@ -104,7 +104,7 @@ def menu(title, sections, live, back="Back", hotkeys=None):
         rows = [(heading, [(next(numbers), icon, label, hint) for icon, label, hint, _ in items])
                 for heading, items in sections]
         footer = (("class:live", "🔴 LIVE: orders are real") if live
-                  else ("class:paper", "🧪 PAPER: nothing is sent"))
+                  else ("class:paper", "🧪 PAPER: orders are simulated"))
         chosen = select(title, rows, back=back, footer=footer, mouse=mouse, live=live,
                         hotkeys=hotkeys, start=chosen_before.get(title, 0))
         if callable(chosen):  # a hotkey
@@ -132,7 +132,7 @@ def menu(title, sections, live, back="Back", hotkeys=None):
             grid.add_row(str(len(actions)), icon, label, hint)
     grid.add_row()
     grid.add_row("0", "🔙", back)
-    mode, colour = ("🔴 LIVE: orders are real", "red") if live else ("🧪 PAPER: nothing is sent", "green")
+    mode, colour = ("🔴 LIVE: orders are real", "red") if live else ("🧪 PAPER: orders are simulated", "green")
     # Menus go straight to the terminal so they don't fill the log file.
     screen = Console(file=getattr(sys.stdout, "stream", sys.stdout))
     screen.print()

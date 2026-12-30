@@ -1,10 +1,10 @@
 """See every screen of the program with made-up data. No login, no orders.
 
-    python demo_screens.py                      all screens, 5 seconds apart (Ctrl+C = stop)
-    python demo_screens.py --step               Enter = next, q = quit
-    python demo_screens.py --fast               all at once, no gap
-    python demo_screens.py 6                    only screen number 6
-    python demo_screens.py --list               the screen numbers
+    python demo_screens.py          all screens, 5 seconds apart (Ctrl+C = stop)
+    python demo_screens.py --step   Enter = next, q = quit
+    python demo_screens.py --fast   all at once, no gap
+    python demo_screens.py 6        only screen number 6
+    python demo_screens.py --list   the screen numbers
 """
 import builtins
 import os

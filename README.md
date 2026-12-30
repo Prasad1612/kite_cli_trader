@@ -383,10 +383,17 @@ runs as live, including order book, modify, cancel, trades, positions and the Da
   "today's orders" also lists older ones. Delete the file to start again.
 
 **What is still real in paper mode:** login, logout, `kite` upgrade, the instrument cache and
-anything you do in the terminal UI (which can place **real orders**). Commands with `--confirm`
-are blocked.
+anything you do in the terminal UI (which can place **real orders**).
 
-In live mode, changes show a preview or ask first, **except Bulk create for alerts**.
+**Watchlists and simple price alerts** also change your real account in paper mode, after a Y/N.
+Every other `--confirm` command (orders, GTT, position convert, alert-to-order) is blocked.
+
+In live mode, changes show a preview or ask first.
+
+**Bulk create** (watchlists and alerts): pick a CSV from `Input/Watchlist` or `Input/Alert` (or
+type a path), check the rows shown, then confirm. A watchlist file is used as written (name or
+ID; a `watch_id` column wins over the name). After an upload, the list, group and `watch_id` used are written into the CSV. You are asked only for what is missing: a blank watchlist, or a list or group that is not
+on Kite.
 
 ## Market data, watchlists and alerts
 
@@ -416,8 +423,8 @@ Stocks,IT,INFY,NSE
 ```
 
 A blank `exchange` means NSE. Missing lists are created, instruments already on a list are skipped,
-and Kite's own lists are not touched. You see a preview and are asked once. Paper mode only
-previews. Rows not done are saved in `Output/Watchlist/2. watchlist_errors.csv`.
+and Kite's own lists are not touched. You see a preview and are asked once, in paper
+mode too. Rows not done are saved in `Output/Watchlist/2. watchlist_errors.csv`.
 
 **Groups:** create the watchlist and its groups on Kite Web first, since `kite` cannot create
 groups. A blank `group` means the first group. Filling a named group goes through `kite request`
@@ -527,8 +534,8 @@ ui/menus ─┬─ manual orders (trading/orders) ─┐
           └─ kill switch (safety/killswitch) ┘
 ```
 
-`core/kite.py` is the only module that runs `kite`. It never retries a write, and it blocks
-`--confirm` in paper mode.
+`core/kite.py` is the only module that runs `kite`. It never retries a write, and in paper mode it
+allows `--confirm` only for approved watchlist and simple price alert changes.
 
 ### Project layout
 

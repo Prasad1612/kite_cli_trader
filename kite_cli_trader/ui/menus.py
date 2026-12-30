@@ -1,4 +1,5 @@
-"""Every menu, each feature listed once. Changes are previewed first, and never sent with --paper."""
+"""Every menu, each feature listed once. Changes are previewed first. With --paper, only watchlists
+and simple price alerts can be sent, after a Y/N."""
 import json
 import os
 import shlex
@@ -153,13 +154,15 @@ def any_command(kite):
         args = args[1:]
     if not args or args[0] == "tui":
         return tui(kite)
-    if any(a.startswith("--confirm") for a in args):
-        if not kite.live:
+    confirm = any(a.startswith("--confirm") for a in args)
+    if confirm:
+        if not kite.live and not kite.not_money(args):
             print("❌ Paper mode: --confirm is blocked. Restart without --paper to send.")
             return
-        if not yes("This sends a LIVE change. Continue?"):
+        if not yes(kite.warning + "This sends a LIVE change. Continue?"):
             return
-    kite.show(*args)
+    with kite.real_account(confirm):
+        kite.show(*args)
 
 
 # ---------- manual orders ----------

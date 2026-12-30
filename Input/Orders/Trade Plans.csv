@@ -1,4 +1,2 @@
-﻿segment,product_type,side,entry_order_type,sl_type,symbol,quantity,entry_price,target_price,stop_loss_trigger,stop_loss_limit,required_amount,risk_reward
-NSE,MIS,BUY,LIMIT,SL,ETERNAL,1,412.7,415.35,409.4,409,82.46,0.8
-NSE,MIS,SELL,LIMIT,SL,LUPIN,1,2100,2090,2105,2106,420.0,2.0
-NSE,MIS,SELL,LIMIT,SL,PATANJALI,1,228.5,220,231,232,45.73,3.4
+segment,product_type,side,entry_order_type,sl_type,symbol,quantity,entry_price,target_price,stop_loss_trigger,stop_loss_limit
+NSE,MIS,BUY,LIMIT,SL,ETERNAL,1,412.7,415.35,409.4,409.0

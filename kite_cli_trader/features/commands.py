@@ -223,16 +223,20 @@ def alerts_selected(kite):
     if not action:
         return
     warning = " ATO alerts can place orders once enabled." if action == "enable" else ""
-    if not yes(f"{action.title()} {len(picked)} alert(s)?{warning}"):
+    if not yes(f"{kite.warning}{action.title()} {len(picked)} alert(s)?{warning}"):
         return
     ids = [rows[i]["uuid"] for i in picked]
     if action == "delete":
-        if kite.write("alerts", "delete", *ids) is not None:
+        with kite.real_account():
+            result = kite.write("alerts", "delete", *ids)
+        if result is not None:
             print(f"🗑️  Deleted {len(ids)} alert(s).")
         return
     for i, uuid in zip(picked, ids):
         try:
-            if kite.write("alerts", action, uuid) is not None:
+            with kite.real_account():
+                result = kite.write("alerts", action, uuid)
+            if result is not None:
                 print(f"✅ {action.title()}d {rows[i]['name']}")
         except KiteError as e:
             print(f"❌ {rows[i]['name']}: {e}")

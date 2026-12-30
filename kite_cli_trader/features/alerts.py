@@ -4,6 +4,7 @@ import os
 
 from ..ui import common as ui
 from ..core.kite import KiteError, flags
+from ..ui.prompts import pick_file, yes
 from ..ui.common import pick, table, text
 
 INPUT = os.path.join("Input", "Alert", "1. Add_bulk_alerts.csv")
@@ -26,42 +27,68 @@ def save(path, rows, fields):
     print(f"💾 Saved {path}")
 
 
+def command(row):
+    """One CSV row -> (what makes it a duplicate, the kite command)."""
+    symbol, exchange = row["symbol"].strip().upper(), row["exchange"].strip().upper()
+    operator, price = row["operator"].strip(), float(row["price"])
+    if not symbol or not exchange or operator not in (">=", "<=", ">", "<", "=="):
+        raise ValueError("check symbol, exchange and operator")
+    name = (row.get("name") or "").strip() or f"{symbol} Alert"
+    tags = [t.strip() for t in (row.get("tags") or "").split(",") if t.strip()]
+    if tags:  # `alerts create` has no tags flag, so post the form directly
+        form = dict(name=name, type="simple", lhs_exchange=exchange, lhs_tradingsymbol=symbol,
+                    lhs_attribute="LastTradedPrice", operator=operator, rhs_type="constant",
+                    rhs_constant=price)
+        args = ["request", "post", "/alerts"]
+        for pair in [*form.items(), *(("tags", t) for t in tags)]:
+            args += ["--form", f"{pair[0]}={pair[1]}"]
+    else:
+        args = ["alerts", "create", *flags(name=name, lhs=f"{exchange}:{symbol}",
+                                           operator=operator, value=price)]
+    return (symbol, exchange, operator, price), args
+
+
 def bulk_create(kite):
     ui.hold = True
-    with open(INPUT, newline="", encoding="utf-8-sig") as f:
+    path = pick_file(INPUT)
+    if path is None:
+        return
+    with open(path, newline="", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
     active = {(a["lhs_tradingsymbol"], a["lhs_exchange"], a["operator"], float(a["rhs_constant"]))
               for a in alerts(kite, "enabled")
               # comparison alerts and other fields are not duplicates of a price alert
               if a.get("rhs_type") != "instrument" and a.get("rhs_constant") is not None
               and a.get("lhs_attribute", "LastTradedPrice") == "LastTradedPrice"}
-    errors = []
+    errors, todo, preview = [], [], []
     for row in rows:
         try:
-            symbol, exchange = row["symbol"].strip().upper(), row["exchange"].strip().upper()
-            operator, price = row["operator"].strip(), float(row["price"])
-            key = (symbol, exchange, operator, price)
-            if key in active:
-                print(f"⚠️  Alert already active for {symbol}, skipped.")
-                continue
-            name = (row.get("name") or "").strip() or f"{symbol} Alert"
-            tags = [t.strip() for t in (row.get("tags") or "").split(",") if t.strip()]
-            if tags:  # `alerts create` has no tags flag, so post the form directly
-                form = dict(name=name, type="simple", lhs_exchange=exchange,
-                            lhs_tradingsymbol=symbol, lhs_attribute="LastTradedPrice",
-                            operator=operator, rhs_type="constant", rhs_constant=price)
-                args = ["request", "post", "/alerts"]
-                for pair in [*form.items(), *(("tags", t) for t in tags)]:
-                    args += ["--form", f"{pair[0]}={pair[1]}"]
-            else:
-                args = ["alerts", "create", *flags(name=name, lhs=f"{exchange}:{symbol}",
-                                                   operator=operator, value=price)]
-            if kite.write(*args) is not None:
-                print(f"✅ Created alert: {symbol} {operator} {price}")
-            active.add(key)
-        except (KiteError, ValueError, KeyError, AttributeError) as e:
-            print(f"❌ Failed: {row.get('symbol')}: {e}")
+            key, args = command(row)
+            status = "already active, skip" if key in active else "new"
+            if status == "new":
+                todo.append((row, key, args))
+                active.add(key)
+        except (ValueError, KeyError, AttributeError) as e:
+            status = f"error: {e}"
             errors.append({**row, "error": str(e)})
+        preview.append([text(row.get(k) or "") for k in
+                        ("symbol", "exchange", "operator", "price", "name", "tags")]
+                       + [text(status)])
+    table(f"📄 {text(os.path.basename(path))}: {len(rows)} row(s)",
+          ["Symbol", "Exchange", "Op", ">Price", "Name", "Tags", "Status"], preview)
+    if not todo:
+        print("ℹ️  No new alerts to create.")
+    elif not yes(f"{kite.warning}Create {len(todo)} alert(s) on Kite?"):
+        print("❌ Cancelled. Nothing was sent.")
+    else:
+        for row, (symbol, _, operator, price), args in todo:
+            try:
+                with kite.real_account():
+                    kite.write(*args)
+                print(f"✅ Created alert: {symbol} {operator} {price}")
+            except KiteError as e:
+                print(f"❌ Failed: {symbol}: {e}")
+                errors.append({**row, "error": str(e)})
     if errors:
         save(ERRORS, errors, [k for k in errors[0] if k])
 
@@ -85,8 +112,10 @@ def cleanup(kite):
         return
     ids = [a["uuid"] for a in alerts(kite)
            if a["status"] in wanted[choice]]
-    if ids and input(f"⚠️  Delete {len(ids)} alerts? (Y/N): ").strip().upper() == "Y":
-        if kite.write("alerts", "delete", *ids) is not None:
+    if ids and yes(f"{kite.warning}Delete {len(ids)} alerts?"):
+        with kite.real_account():
+            result = kite.write("alerts", "delete", *ids)
+        if result is not None:
             print(f"🗑️  Deleted {len(ids)} alerts.")
     elif not ids:
         print("ℹ️  No matching alerts found to delete.")
@@ -101,11 +130,13 @@ def reactivate(kite):
     for a in disabled:
         print(f"- {a['name']} ({a['type']})")
     # Enabling an alert-to-order (ATO) alert re-arms its orders.
-    if input("⚠️  Re-enable all of these? ATO alerts can place orders. (Y/N): ").strip().upper() != "Y":
+    if not yes(kite.warning + "Re-enable all of these? ATO alerts can place orders."):
         return
     for a in disabled:
         try:
-            if kite.write("alerts", "enable", a["uuid"]) is not None:
+            with kite.real_account():  # paper: an ATO alert is still not sent
+                result = kite.write("alerts", "enable", a["uuid"])
+            if result is not None:
                 print(f"✅ Enabled {a['name']}")
         except KiteError as e:
             print(f"❌ Failed: {a['name']}: {e}")

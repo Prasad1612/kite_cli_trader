@@ -8,12 +8,14 @@ import pytest
 from kite_cli_trader import app
 from kite_cli_trader.features import alerts
 from kite_cli_trader.safety import notify
-from kite_cli_trader.ui import live
+from kite_cli_trader.ui import common as ui, live
 from helpers import Terminal
 
 
 @pytest.mark.parametrize("is_live", [True, False])
-def test_bulk_alerts(fake, is_live):
+def test_bulk_alerts(fake, answer, monkeypatch, is_live):
+    monkeypatch.setattr(ui, "choose", lambda *a, **k: 0)  # the first file
+    answer("Y" if is_live else "N")
     os.makedirs(os.path.dirname(alerts.INPUT))
     with open(alerts.INPUT, "w", encoding="utf-8") as f:
         f.write("name,symbol,exchange,operator,price,tags\n"
@@ -26,7 +28,8 @@ def test_bulk_alerts(fake, is_live):
 
 
 @pytest.mark.usefixtures("clock")
-def test_bulk_alerts_with_a_comparison_alert(fake, live):
+def test_bulk_alerts_with_a_comparison_alert(fake, live, answer, monkeypatch):
+    monkeypatch.setattr(ui, "choose", lambda *a, **k: 0)
     fake.alerts = [dict(lhs_tradingsymbol="A", lhs_exchange="NSE", operator=">",
                         rhs_type="instrument", rhs_constant=None)]
     import os

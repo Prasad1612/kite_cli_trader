@@ -1,5 +1,5 @@
-watchlist,group,symbol,exchange
-Stocks,Banks,HDFCBANK,NSE
-Stocks,Banks,ICICIBANK,NSE
-Stocks,IT,INFY,NSE
-Stocks,IT,TCS,NSE
+﻿watchlist,group,symbol,exchange,watch_id,group_id
+Trading,Next Bull,HDFCBANK,NSE,7,GROUP:BdsgDPK6
+Trading,Next Bull,ICICIBANK,NSE,7,GROUP:BdsgDPK6
+Trading,Next Bear,INFY,NSE,7,GROUP:ArpyhJ6g
+Trading,Next Bear,TCS,NSE,7,GROUP:ArpyhJ6g

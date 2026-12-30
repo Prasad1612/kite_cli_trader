@@ -1,4 +1,5 @@
 """The only module that talks to the `kite` binary."""
+import contextlib
 import json
 import os
 import shutil
@@ -26,6 +27,7 @@ class Kite:
         self.live = live
         self.pause = pause
         self.charges = charges
+        self.real = False  # paper mode: True while you have approved a non-money change
         self.paper = None if live else paper.Broker(self.last_price, KiteError)
         if not shutil.which(KITE):
             raise SystemExit("`kite` not found. Install it: https://github.com/zerodha/kite-cli#installation")
@@ -47,8 +49,46 @@ class Kite:
                 return self.paper.positions()
         return self.run_json(*args, write=write)
 
+    @contextlib.contextmanager
+    def real_account(self, approved=True):
+        """In paper mode, let approved watchlist and price alert changes reach Kite."""
+        before, self.real = self.real, approved
+        try:
+            yield
+        finally:
+            self.real = before
+
+    @property
+    def warning(self):
+        """Put in front of a Y/N question that changes the account."""
+        return "" if self.live else "PAPER mode, but this changes your REAL Kite account. "
+
+    def not_money(self, args):
+        """True only for changes that can never place an order or move money:
+        watchlists and simple price alerts. Anything not listed here is False."""
+        args = [str(a) for a in args if a not in ("--confirm", "--dry-run")]
+        text = " ".join(args).lower()
+        if "basket" in text or "type=ato" in text or "--type ato" in text:
+            return False
+        group, action, rest = (args + ["", "", ""])[0], (args + ["", ""])[1], args[2:]
+        if group == "watchlist":
+            return action in ("create", "rename", "add", "remove", "delete")
+        if group == "alerts":
+            if action in ("create", "disable", "delete"):
+                return True
+            if action in ("enable", "modify") and rest:  # an ATO alert places orders
+                return any(a.get("uuid") == rest[0] and a.get("type") == "simple"
+                           for a in self.read("alerts", "list"))
+            return False
+        if group == "request" and action == "post" and rest:
+            if rest[0] == "/alerts":
+                return "type=simple" in rest
+            return rest[0].startswith("/api/marketwatch/") and ".." not in rest[0]
+        return False
+
     def block_confirm(self, args):
-        if not self.live and any(str(a).startswith("--confirm") for a in args):
+        if (not self.live and any(str(a).startswith("--confirm") for a in args)
+                and not (self.real and self.not_money(args))):
             raise KiteError("paper mode never sends changes to Kite")
 
     def run_json(self, *args, write=False):
@@ -71,12 +111,12 @@ class Kite:
 
     def write(self, *args):
         """Send a change. Paper mode fills orders on the paper account; other changes
-        only print the CLI's dry run and return None."""
+        only print the CLI's dry run and return None, unless approved in real_account()."""
         if self.paper and args[0] == "orders":
             if args[1] == "place":
                 return self.paper.place(args[2:])
             return self.paper.change(args[1], args[2:])
-        if not self.live:
+        if not self.live and not (self.real and self.not_money(args)):
             self.show(*args, "--dry-run")
             return None
         # Never retried here: a retry could place the same order twice.

@@ -112,3 +112,20 @@ def test_start_up_mode(started, args, is_live):
 def test_mistyped_option_never_goes_live(started):
     with pytest.raises(SystemExit):
         started("--papr")
+
+
+def test_paper_sends_approved_watchlists_and_price_alerts_only(fake, practice):
+    fake.alerts = [dict(uuid="s", type="simple"), dict(uuid="a", type="ato")]
+    with practice.real_account():
+        practice.write("watchlist", "create", "Swing")
+        practice.write("alerts", "enable", "s")
+        practice.write("alerts", "enable", "a")  # would place orders: dry run only
+        practice.write("gtt", "delete", "--trigger-id", "1")
+        for args in (("gtt", "place"), ("portfolio", "convert"), ("tui",),
+                     ("request", "post", "/orders/regular"), ("alerts", "create", "--type", "ato")):
+            with pytest.raises(KiteError):
+                practice.block_confirm([*args, "--confirm"])
+    assert [c[:2] for c in fake.sent()] == [("watchlist", "create"), ("alerts", "enable")]
+    assert fake.sent()[1][2] == "s"
+    practice.write("watchlist", "create", "Later")  # not approved: dry run
+    assert len(fake.sent()) == 2

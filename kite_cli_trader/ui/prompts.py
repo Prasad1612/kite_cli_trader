@@ -1,6 +1,11 @@
 """Questions asked by the menus, and the preview-then-confirm step for changes."""
 
 
+import os
+
+from . import common as ui
+
+
 class Cancel(Exception):
     pass
 
@@ -41,7 +46,24 @@ def change(kite, *args, warning=None):
             result = kite.write(*args)
             print(f"✅ Paper order {result['order_id']} saved.")
         return
-    if kite.show(*args, "--dry-run") != 0 or not kite.live:
+    if kite.show(*args, "--dry-run") != 0:
         return
-    if yes((warning + " " if warning else "") + "Send this LIVE?"):
-        kite.show(*args, "--confirm")  # never retried
+    if not kite.live and not kite.not_money(args):
+        print("🧪 Paper mode: orders and money changes are never sent.")
+        return
+    if yes(kite.warning + (warning + " " if warning else "") + "Send with --confirm?"):
+        with kite.real_account():
+            kite.show(*args, "--confirm")  # never retried
+
+
+def pick_file(default):
+    """Choose a CSV from the folder of `default`, or type a path. None means back."""
+    folder = os.path.dirname(default)
+    names = sorted(n for n in os.listdir(folder) if n.lower().endswith(".csv")) \
+        if os.path.isdir(folder) else []
+    index = ui.choose(f"File from {folder}", [*names, "Type a file path"])
+    if index is None:
+        return None
+    if index < len(names):
+        return os.path.join(folder, names[index])
+    return ask("CSV file path").strip('"')  # Windows "Copy as path" adds quotes

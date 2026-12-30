@@ -1,0 +1,3 @@
+name,symbol,exchange,operator,price,tags
+INFY high,INFY,NSE,>=,1600,
+SBIN low,SBIN,NSE,<=,750,
