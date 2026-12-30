@@ -1,0 +1,95 @@
+"""Loss limits in rupees or percent."""
+from datetime import datetime
+
+import pytest
+
+from kite_cli_trader import auto, limits, paper, ui
+
+ROW = dict(segment="NSE", product_type="MIS", side="BUY", sl_type="SL-M", symbol="IDEA",
+           quantity=10, entry_price=10.4, target_price=11.0, stop_loss_trigger=10.2)  # risks 2.00
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    monkeypatch.setattr(auto, "now", lambda: datetime(2026, 12, 29, 11, 0, tzinfo=paper.IST))
+
+
+def engine(kite, **cfg):
+    kite.charges = False
+    return auto.Engine(kite, auto.collect([("t.csv", [dict(ROW)])]), 1, dict(auto.SETTINGS, **cfg))
+
+
+@pytest.mark.parametrize("pct, placed", [(1, 0), (2, 1)])  # 1.04 and 2.08 of 104.00
+def test_per_trade_percent_of_trade_amount(fake, live, pct, placed):
+    engine(live, trade_loss_on=True, trade_loss_type="percent", trade_loss_percent=pct).tick()
+    assert len(fake.placed()) == placed
+
+
+@pytest.mark.parametrize("rupees, placed", [(1.5, 0), (2, 1)])
+def test_per_trade_amount(fake, live, rupees, placed):
+    engine(live, trade_loss_on=True, trade_loss_type="amount", trade_loss_limit=rupees).tick()
+    assert len(fake.placed()) == placed
+
+
+def percent_day(value, **more):
+    return dict(daily_loss_on=True, daily_loss_type="percent", daily_loss_percent=value, **more)
+
+
+@pytest.mark.parametrize("pct, placed", [(0.1, 0), (0.2, 1)])  # 1.00 and 2.00 of 1000
+def test_day_percent_of_starting_margin(fake, live, pct, placed):
+    engine(live, **percent_day(pct)).tick()
+    assert len(fake.placed()) == placed
+
+
+def test_starting_margin_does_not_move_during_the_day(fake, live):
+    cfg = percent_day(1)
+    assert limits.room(live, cfg)[0] == 10
+    fake.available = 200
+    assert limits.room(live, cfg)[0] == 10
+
+
+def test_fixed_capital(fake, live):
+    cfg = percent_day(2, capital_source="fixed", capital_amount=50000)
+    assert limits.room(live, cfg) == (1000, "daily")
+
+
+def test_unreadable_margin_places_nothing(fake, live):
+    fake.fail.add(("user", "margins"))
+    e = engine(live, **percent_day(1))
+    e.tick()
+    assert not fake.placed() and "cannot be checked" in e.blocked()
+
+
+def test_menu_sets_percent(fake, live, monkeypatch):
+    picks = iter([0, 1])  # per trade, % of trade amount
+    monkeypatch.setattr(ui, "choose", lambda *a, **k: next(picks))
+    monkeypatch.setattr(limits, "ask", lambda *a, **k: "1.5")
+    limits.menu(live)
+    assert limits.trade_limit(limits.load(limits.SETTINGS_FILE), 1000) == 15
+
+
+BRACKET = dict(segment="NSE", product_type="MIS", side="BUY", entry_order_type="LIMIT",
+               sl_type="SL-M", symbol="IDEA", quantity=10, entry_price=10.4,
+               target_price=11.0, stop_loss_trigger=10.2)
+
+
+@pytest.mark.parametrize("pick, placed", [(None, 0), (0, 0), (1, 1)])
+def test_manual_trade_over_limit_needs_a_click(fake, live, monkeypatch, pick, placed):
+    from kite_cli_trader import orders
+
+    live.charges = False
+    limits.write(limits.SETTINGS_FILE, dict(trade_loss_on=True, trade_loss_limit=1))
+    monkeypatch.setattr(ui, "choose", lambda *a, **k: pick)
+    monkeypatch.setattr("builtins.input", lambda *a: "Y")  # typing Y alone is not enough
+    monkeypatch.setattr(orders, "wait_and_protect", lambda *a: None)
+    orders.place_bracket(live, dict(BRACKET), False)
+    assert len(fake.placed()) == placed
+
+
+def test_manual_warnings_include_open_and_lost(fake, live):
+    limits.write(limits.SETTINGS_FILE, dict(daily_loss_on=True, daily_loss_limit=5))
+    assert not limits.warnings(live, 2, 100)
+    limits.record(live, "x", -4)
+    assert "at risk" in limits.warnings(live, 2, 100)[0]
+    limits.record(live, "y", -1)
+    assert "already reached" in limits.warnings(live)[0]

@@ -1,3 +1,2 @@
 segment,product_type,side,entry_order_type,sl_type,symbol,quantity,entry_price,target_price,stop_loss_trigger,stop_loss_limit
-NSE,MIS,BUY,LIMIT,SL-M,IDEA,1,10.4,11.0,10.22,10.2
-NSE,MIS,SELL,LIMIT,SL,IDEA,1,10.4,10.0,10.6,10.65
+NSE,MIS,BUY,LIMIT,SL,ETERNAL,1,412.7,415.35,409.4,409.0

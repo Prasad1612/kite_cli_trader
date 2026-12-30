@@ -31,7 +31,10 @@ def bulk_create(kite):
     with open(INPUT, newline="", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
     active = {(a["lhs_tradingsymbol"], a["lhs_exchange"], a["operator"], float(a["rhs_constant"]))
-              for a in alerts(kite, "enabled")}
+              for a in alerts(kite, "enabled")
+              # comparison alerts and other fields are not duplicates of a price alert
+              if a.get("rhs_type") != "instrument" and a.get("rhs_constant") is not None
+              and a.get("lhs_attribute", "LastTradedPrice") == "LastTradedPrice"}
     errors = []
     for row in rows:
         try:
@@ -77,11 +80,11 @@ def cleanup(kite):
                                              "⚡ Delete only ACTIVE alerts",
                                              "💤 Delete only TRIGGERED/DISABLED alerts"])
     choice = "" if index is None else str(index + 1)
-    wanted = {"1": None, "2": {"enabled"}, "3": {"disabled", "deleted"}}
+    wanted = {"1": {"enabled", "disabled"}, "2": {"enabled"}, "3": {"disabled"}}
     if choice not in wanted:
         return
     ids = [a["uuid"] for a in alerts(kite)
-           if wanted[choice] is None or a["status"] in wanted[choice]]
+           if a["status"] in wanted[choice]]
     if ids and input(f"⚠️  Delete {len(ids)} alerts? (Y/N): ").strip().upper() == "Y":
         if kite.write("alerts", "delete", *ids) is not None:
             print(f"🗑️  Deleted {len(ids)} alerts.")

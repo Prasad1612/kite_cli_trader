@@ -88,8 +88,9 @@ class Kite:
         log.info("ACCEPTED %s", result)
         return result
 
-    def show(self, *args):
-        """Let `kite` print its own output (tables, previews, login prompts)."""
+    def show(self, *args, to=None):
+        """Let `kite` print its own output (tables, previews, login prompts).
+        `to` saves that output in a file instead."""
         if args[0] not in ("tui", "auth"):
             ui.hold = True
         self.block_confirm(args)
@@ -101,7 +102,12 @@ class Kite:
                 self.paper.show("positions")
                 return 0
         sys.stdout.flush()
-        code = subprocess.run([KITE, *args]).returncode
+        if to:
+            os.makedirs(os.path.dirname(to) or ".", exist_ok=True)
+            with open(to, "w", encoding="utf-8") as f:
+                code = subprocess.run([KITE, *args], stdout=f).returncode
+        else:
+            code = subprocess.run([KITE, *args]).returncode
         log.info("RAN %s (exit %s)", command(args), code)
         return code
 

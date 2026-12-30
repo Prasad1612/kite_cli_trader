@@ -34,11 +34,12 @@ def pad(value, width):
     return value + " " * (width - get_cwidth(value))
 
 
-def select(title, sections, back="Back", footer=None, mouse=True, live=True, **app_options):
+def select(title, sections, back="Back", footer=None, mouse=True, live=True, hotkeys=None,
+           start=0, **app_options):
     """sections: [(heading, [(value, icon, label, hint)])]."""
     items = [item for _, group in sections for item in group]
     entries = items + [(None, "🔙", back, "")]  # Back is last, shown as number 0
-    state = {"at": 0, "typed": ""}
+    state = {"at": start if 0 <= start < len(items) else 0, "typed": ""}
     label_width = max(get_cwidth(e[2]) for e in entries)
     icons = any(e[1] for e in items)
 
@@ -111,6 +112,9 @@ def select(title, sections, back="Back", footer=None, mouse=True, live=True, **a
                 typed = digit
             if int(typed) <= len(items):
                 state.update(typed=typed, at=int(typed) - 1 if int(typed) else len(items))
+
+    for letter, value in (hotkeys or {}).items():
+        keys.add(letter)(lambda event, value=value: event.app.exit(result=value))
 
     @keys.add("c-c")
     def interrupt(event):

@@ -59,6 +59,8 @@ class FakeKite:
                 order_type=o["order_type"], quantity=int(o["quantity"]), filled_quantity=0,
                 average_price=0, status="OPEN")
             return {"order_id": number}
+        if head == ("orders", "list"):
+            return list(self.book.values())
         if head == ("orders", "get"):
             return [self.book[args[2]]]
         if head == ("orders", "cancel"):

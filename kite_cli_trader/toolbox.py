@@ -1,47 +1,12 @@
 """Every menu, each feature listed once. Changes are previewed first, and never sent with --paper."""
 import json
+import os
 import shlex
 
-from . import alerts, dashboard, orders, sheets, ui
+from . import (alerts, auto, commands, dashboard, killswitch, limits, notify, orders, recover,
+               sheets, ui, watchlists)
 from .kite import KiteError, flags
-
-
-class Cancel(Exception):
-    pass
-
-
-def ask(label, default=None, optional=False):
-    value = input(f"✏️  {label}" + (f" [{default}]" if default else "") + ": ").strip()
-    value = value or default
-    if not value and not optional:
-        raise Cancel
-    return value
-
-
-def yes(label):
-    return input(f"⚠️  {label} (Y/N): ").strip().upper() == "Y"
-
-
-def opt(flag, label, **kwargs):
-    value = ask(label, **kwargs)
-    return [flag, value] if value else []
-
-
-def symbol(label="Instrument (EXCHANGE:SYMBOL)"):
-    return ask(label, default="NSE:INFY").upper()
-
-
-def change(kite, *args, warning=None):
-    """Preview with the CLI's dry run, then confirm before sending."""
-    if kite.paper and args[0] == "orders":
-        if yes("Apply to the PAPER order?"):
-            kite.write(*args)
-            print("✅ Paper order updated.")
-        return
-    if kite.show(*args, "--dry-run") != 0 or not kite.live:
-        return
-    if yes((warning + " " if warning else "") + "Send this LIVE?"):
-        kite.show(*args, "--confirm")  # never retried
+from .prompts import Cancel, ask, change, opt, symbol, yes
 
 
 # ---------- actions that need more than a fixed command ----------
@@ -93,10 +58,16 @@ def candles(kite):
     matches = kite.read("market", "resolve", name)["matches"]
     if not matches:
         raise ValueError(f"instrument not found: {name}")
+    match = next((m for m in matches
+                  if f"{m.get('exchange')}:{m.get('tradingsymbol')}" == name), matches[0])
     interval = ask("Interval (minute, 5minute, 15minute, 60minute, day)", default="day")
     start, end = ask("From (YYYY-MM-DD)"), ask("To (YYYY-MM-DD)")
-    kite.show("historical", "candles", "--instrument-token", str(matches[0]["instrument_token"]),
-              "--interval", interval, "--from", f"{start} 00:00:00", "--to", f"{end} 23:59:59")
+    extra = ["--oi"] if yes("Include open interest?") else []
+    if match.get("exchange") in ("NFO", "BFO", "MCX", "CDS") and yes("Continuous futures data?"):
+        extra.append("--continuous")
+    kite.show("historical", "candles", "--instrument-token", str(match["instrument_token"]),
+              "--interval", interval, "--from", f"{start} 00:00:00", "--to", f"{end} 23:59:59",
+              *extra)
 
 
 def watchlist_change(action, *labels):
@@ -147,11 +118,7 @@ def alert_actions(kite, alert):
     if action in ("1", "2"):
         kite.show("alerts", "history" if action == "1" else "get", uuid)
     elif action == "3":
-        extra = (opt("--name", "New name (Enter to keep)", optional=True)
-                 + opt("--operator", "New operator (Enter to keep)", optional=True)
-                 + opt("--value", "New price (Enter to keep)", optional=True))
-        if extra:
-            change(kite, "alerts", "modify", uuid, *extra)
+        commands.alert_modify(kite, uuid)
     elif action == "4":
         change(kite, "alerts", "enable", uuid,
                warning="An alert-to-order (ATO) alert can place orders once enabled.")
@@ -166,9 +133,18 @@ def tui(kite):
         kite.show("tui")
 
 
+def split(line, windows=os.name == "nt"):
+    """Like shlex.split, but Windows paths keep their backslashes."""
+    lexer = shlex.shlex(line, posix=True)
+    lexer.whitespace_split, lexer.commenters = True, ""
+    if windows:
+        lexer.escape = ""
+    return list(lexer)
+
+
 def any_command(kite):
     print("Type any command, for example: kite margins basket --file basket.json")
-    args = shlex.split(ask("Command"))
+    args = split(ask("Command"))
     if args[:1] == ["kite"]:
         args = args[1:]
     if not args or args[0] == "tui":
@@ -182,7 +158,7 @@ def any_command(kite):
     kite.show(*args)
 
 
-# ---------- bracket orders ----------
+# ---------- manual orders ----------
 def place(kite, plan):
     orders.show_login(kite)
     # AMO is for live orders only. A paper order simply waits for the market to open.
@@ -225,15 +201,16 @@ def track_exits(kite):
 
 
 def upgrade(kite):
-    kite.show("upgrade", "--check")
-    if yes("Install the latest release now?"):
+    release = kite.read("upgrade", "--check")
+    print(f"Installed {release.get('installed')} | latest {release.get('latest')}")
+    if release.get("update_available") and yes("Install the latest release now?"):
         kite.show("upgrade")
 
 
 def submenus(order_plan):
     """{title: [(icon, label, hint, action)]}. Each feature appears once."""
     return {
-        "🎯 Bracket Orders": [
+        "🎯 Manual Order": [
             ("🛒", "Place order", "entry + stop-loss + target", lambda k: place(k, order_plan)),
             ("⏳", "Track entry order", "add exits after it fills",
              track_entry),
@@ -242,6 +219,8 @@ def submenus(order_plan):
         ],
         "📝 Orders & GTT": [
             ("📋", "Order book", "today's orders", show("orders", "list")),
+            ("🔦", "Filter order book", "by status or symbol", commands.order_book),
+            ("🆕", "New single order", "no stop-loss or target", commands.new_order),
             ("🔧", "Modify / cancel", "pick from open orders", manage_orders),
             ("🔎", "Order history", "one order's states",
              show("orders", "get", then=lambda: [ask("Order ID")])),
@@ -250,6 +229,7 @@ def submenus(order_plan):
             ("🔍", "GTT details", "", show("gtt", "get", then=lambda: [ask("Trigger ID")])),
             ("🎯", "New GTT", "single trigger", lambda k: gtt_place(k, False)),
             ("🔰", "New GTT pair", "stop-loss + target", lambda k: gtt_place(k, True)),
+            ("📝", "Modify GTT", "triggers, prices, quantity", commands.gtt_modify),
             ("❌", "Delete GTT", "",
              lambda k: change(k, "gtt", "delete", *opt("--trigger-id", "Trigger ID"))),
         ],
@@ -258,7 +238,10 @@ def submenus(order_plan):
             ("🧾", "Summary", "totals and day movers", show("portfolio", "summary")),
             ("📈", "Holdings", "", show("portfolio", "holdings")),
             ("📌", "Positions", "", show("portfolio", "positions")),
+            ("🧩", "Grouped positions", "by underlying", commands.positions_grouped),
+            ("🏷️", "MTF holdings", "", show("portfolio", "holdings", "--mtf")),
             ("💰", "Margins", "full breakdown", show("user", "margins")),
+            ("🧮", "Margin calculator", "from a JSON file", commands.margin_calculator),
             ("🔨", "Auctions", "", show("portfolio", "auctions")),
             ("🔓", "Authorise holdings", "CDSL link", show("portfolio", "authorise")),
             ("🔁", "Convert position", "e.g. MIS to CNC", convert),
@@ -272,15 +255,17 @@ def submenus(order_plan):
             ("🧭", "Instrument details", "token and lot size",
              show("market", "resolve", then=lambda: [symbol()])),
             ("📅", "Historical candles", "", candles),
-            ("🔗", "Option chain", "",
-             show("options", "chain", then=lambda: [ask("Underlying", default="NIFTY")])),
-            ("📡", "Live ticks", "10 ticks or 30 s", show("stream", "ticks", then=lambda: [symbol()])),
-            ("🔄", "Refresh instruments", "local cache", show("market", "cache", "refresh")),
+            ("🔗", "Option chain", "expiry, strikes, watch, save", commands.option_chain),
+            ("📡", "Live ticks", "mode, limit, timeout, save", commands.stream_ticks),
+            ("🖥️", "Live ticks screen", "kite stream tui", commands.stream_screen),
+            ("📥", "Download instruments", "JSON file", commands.download_instruments),
+            ("🗃️", "Instrument cache", "info, refresh, clear", commands.cache),
         ],
         "⭐ Watchlists": [
             ("📋", "All watchlists", "", show("watchlist", "list")),
             ("👀", "Open one", "", show("watchlist", "show", then=lambda: [ask("Name or ID")])),
             ("➕", "Create", "", watchlist_change("create", "Name")),
+            ("📦", "Bulk create", "from CSV or typed symbols", watchlists.bulk_create),
             ("📝", "Rename", "", watchlist_change("rename", "Name or ID", "New name")),
             ("📥", "Add instrument", "", watchlist_change("add", "Name or ID", "EXCHANGE:SYMBOL")),
             ("📤", "Remove instrument", "",
@@ -289,6 +274,8 @@ def submenus(order_plan):
         ],
         "🔔 Price Alerts": [
             ("📋", "View and manage", "history, modify, enable, delete", alerts.manage),
+            ("🔦", "List by status", "", commands.alerts_by_status),
+            ("☑️", "Enable / disable / delete", "tick several", commands.alerts_selected),
             ("➕", "New alert", "price level", alert_create),
             ("🔀", "New comparison alert", "two instruments", lambda k: alert_create(k, cross=True)),
             ("📥", "Bulk create", "from CSV", alerts.bulk_create),
@@ -302,6 +289,8 @@ def submenus(order_plan):
             ("🔁", "SIPs", "", show("mf", "sips")),
             ("📝", "Orders", "", show("mf", "orders")),
             ("🔍", "Search funds", "", show("mf", "search", then=lambda: [ask("Fund name or ISIN")])),
+            ("🔎", "One order", "", show("mf", "order", then=lambda: [ask("Order ID")])),
+            ("📚", "Fund list", "first 50", show("mf", "instruments")),
         ],
         "🔐 Account & Setup": [
             ("🔑", "Login", "", show("auth", "login")),
@@ -310,6 +299,9 @@ def submenus(order_plan):
             ("🩺", "Health check", "kite doctor", show("doctor")),
             ("📦", "Version and upgrade", "", upgrade),
             ("🔩", "Config", "secrets hidden", show("config", "show")),
+            ("📁", "Config file path", "", show("config", "path")),
+            ("⌨️", "Shell completions", "Tab-complete kite", commands.completions),
+            ("📱", "Test phone alert", "Telegram", notify.test),
             ("❓", "Kite help", "", show("--help")),
         ],
     }
@@ -324,8 +316,13 @@ def main_menu(kite, order_plan):
 
     home = [
         ("START", [entry("🔐 Account & Setup", "login, health, upgrade")]),
-        ("TRADE", [entry("🎯 Bracket Orders", "place and track"),
-                   entry("📝 Orders & GTT", "book, modify, cancel")]),
+        ("TRADE", [("🤖", "Auto Trader", "watch plans, trade by itself", auto.menu),
+                   entry("🎯 Manual Order", "entry, stop-loss, target"),
+                   entry("📝 Orders & GTT", "book, modify, cancel"),
+                   ("📡", "Track open trades", "SL / target live screen",
+                    lambda k: recover.run(k, order_plan, from_menu=True))]),
+        ("RISK CONTROL", [("🚧", "Loss limits", "per trade, day, week, month", limits.menu),
+                          ("🚨", "Kill switch", "press K: cancel and close", killswitch.run)]),
         ("MONITOR", [entry("💼 Portfolio & Funds", "dashboard, holdings"),
                      entry("📉 Market Data", "prices, charts data, options"),
                      entry("⭐ Watchlists", "your lists"),
@@ -335,7 +332,7 @@ def main_menu(kite, order_plan):
                   ("💬", "Run a command", "any kite command", any_command)]),
     ]
     while True:
-        chosen = ui.menu("KITE", home, kite.live, back="Exit")
+        chosen = ui.menu("KITE", home, kite.live, back="Exit", hotkeys={"k": killswitch.run})
         if chosen is None:
             print("👋 Exiting... Have a profitable day!")
             return
@@ -363,6 +360,11 @@ def run(kite, action):
         print("\n↩️  Cancelled.")
     except (KiteError, ValueError, KeyError, OSError, ImportError) as e:
         print(f"❌ Error: {e}")
+        ui.hold = True
+    except EOFError:
+        raise
+    except Exception as e:  # e.g. a Google Sheets error: show it, keep the menu running
+        print(f"!!! ❌ Unexpected error, stopped ({type(e).__name__}): {e}")
         ui.hold = True
     if ui.hold:
         ui.end(name)

@@ -40,7 +40,8 @@ def estimate(kite, order, price, target, stop):
 
 
 def result(kite, entry_price, exits):
-    """The finished trade. `exits` are the exit orders with anything filled."""
+    """Show the finished trade and return its P&L (after charges if on), or None.
+    `exits` are the exit orders with anything filled."""
     exits = [o for o in exits if o["filled_quantity"]]
     quantity = sum(o["filled_quantity"] for o in exits)
     if not quantity:
@@ -56,7 +57,9 @@ def result(kite, entry_price, exits):
         if totals:
             columns += [">Charges ₹", ">Net P&L ₹"]
             row += [money(sum(totals)), money(gross - sum(totals), True)]
+            gross -= sum(totals)
     table("🧾 Trade result" + ("" if kite.live else " (paper)"), columns, [row])
+    return round(gross, 2)
 
 
 def day_total(kite, orders, pnl):

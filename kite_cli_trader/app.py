@@ -3,20 +3,52 @@ import json
 import os
 import sys
 
-from . import logs, toolbox, ui
+from . import background, dashboard, holidays, killswitch, logs, notify, orders, recover, toolbox, ui
 from .kite import Kite
 
 ORDER_FILE = "order.json"  # read by the command, from the folder you run it in
 
 
+def startup_check(kite):
+    """Show what is already at the exchange before anything new is placed."""
+    try:
+        waiting, positions = killswitch.waiting(kite), killswitch.running(kite)
+    except Exception as e:  # a failed check must never stop the program
+        print(f"⚠️  Could not check waiting orders and positions: {e}")
+        return
+    if not (waiting or positions):
+        print("✅ Startup check: no waiting order and no open position.")
+        return
+    if waiting:
+        dashboard.order_table(waiting, "⏳ Already waiting (do not place these again)")
+    stops = {}  # quantity still waiting in stop-loss orders
+    for o in waiting:
+        if o.get("order_type") in ("SL", "SL-M"):
+            key = (*killswitch.key(o), o["transaction_type"])
+            stops[key] = stops.get(key, 0) + o["quantity"] - o.get("filled_quantity", 0)
+    for p in positions:
+        side = "SELL" if p["quantity"] > 0 else "BUY"
+        covered, size = stops.get((*killswitch.key(p), side), 0), abs(p["quantity"])
+        protected = covered == size
+        note = ("stop-loss order waiting" if protected else "NO stop-loss order" if not covered
+                else f"stop-loss covers only {covered} of {size}" if covered < size
+                else f"stop-loss quantity {covered} is MORE than the position {size}")
+        print(f"{'📌' if protected else '!!!'} Open: {p['tradingsymbol']} {p['quantity']} "
+              f"({p.get('product')}), {note}")
+
+
 def run(order_data, press_enter=False, enable_logging=False, charges=True, mouse=True):
     options = set(sys.argv[1:])
-    unknown = options - {"--paper", "--live"}
+    unknown = options - {"--paper", "--live", "--kill"}
     if unknown:  # a mistyped --paper must never fall through to live
         raise SystemExit(f"Unknown option {' '.join(sorted(unknown))}. "
                          "Use --paper for paper trading, or no option for LIVE.")
     os.system("")  # turns on colours in the Windows console
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    notify.install("--paper" not in options)  # before logging, so menus stay out of the log
+    year = orders.datetime.now(orders.IST).year
+    if not holidays.year_listed(year):
+        print(f"⚠️  No {year} holidays listed. Add them to {holidays.FILE}.")
     if enable_logging:
         logs.setup()
     ui.mouse = mouse
@@ -24,9 +56,16 @@ def run(order_data, press_enter=False, enable_logging=False, charges=True, mouse
     kite = Kite(live="--paper" not in options, pause=press_enter,
                 charges=charges)
     try:
+        if "--kill" in options:  # nothing may delay the kill switch
+            toolbox.run(kite, killswitch.run)
+        startup_check(kite)
+        recover.run(kite, order_data)
+        background.start(kite)
         toolbox.main_menu(kite, order_data)
     except (KeyboardInterrupt, EOFError):
         print()
+    finally:
+        background.stop()
 
 
 def cli():

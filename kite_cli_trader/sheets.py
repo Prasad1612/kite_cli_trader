@@ -8,7 +8,7 @@ import json
 import os
 
 from .kite import KiteError
-from .ui import choose, table, text
+from .ui import choose, rr_bar, table, text
 
 CSV_FILE = os.path.join("Input", "Orders", "Trade Plans.csv")
 EXCEL_FILE = os.path.join("Input", "Orders", "Trade Plans.xlsx")
@@ -198,7 +198,11 @@ def show(plans):
         # SL has a limit price; SL-M shows its type instead
         sl_type = word(p, "sl_type")
         limit = number(p.get("stop_loss_limit")) if sl_type == "SL" else text(sl_type)
-        ratio = f"{p[RATIO]:.2f} : 1" if RATIO in p else "-"
+        try:
+            ratio = rr_bar(float(p["entry_price"]), float(p["stop_loss_trigger"]),
+                           float(p["target_price"]))
+        except (KeyError, TypeError, ValueError):  # e.g. a MARKET entry has no price
+            ratio = f"1:{p[RATIO]:.1f}" if RATIO in p else "-"
         rows.append([str(i), text(f"{word(p, 'segment')}:{word(p, 'symbol')}"),
                      text(word(p, "product_type")), f"[{colour}]{text(side)}[/]",
                      text(p.get("quantity", "-")), entry, number(p.get("target_price")),

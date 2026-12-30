@@ -3,19 +3,23 @@
 The same bracket code runs live and paper; only the orders end up here. Orders are
 checked whenever the program reads them. No depth or partial fills.
 """
+import functools
 import json
 import os
 import sys
+import threading
 import time
 from datetime import datetime, time as clock, timedelta, timezone
 
+from .holidays import trading_day
 from .ui import money, table
 
 IST = timezone(timedelta(hours=5, minutes=30))
 BOOK = os.path.join("Output", "Paper", "Paper Orders.json")
 OPEN_AT, CLOSE_AT = clock(9, 15), clock(15, 30)
 # Zerodha's usual MIS auto square-off times. They can change.
-SQUARE_OFF = {"NSE": clock(15, 25), "NFO": clock(15, 26)}
+SQUARE_OFF = {"NSE": clock(15, 25), "NFO": clock(15, 26),
+              "BSE": clock(15, 25), "BFO": clock(15, 26)}
 PENDING = ("OPEN", "TRIGGER PENDING")
 
 
@@ -23,19 +27,37 @@ def now():
     return datetime.now(IST)
 
 
+BOOK_LOCK = threading.RLock()  # the background watcher uses the book too
+
+
+def in_front():
+    """False in the background watcher, which must not print over a menu."""
+    return threading.current_thread() is threading.main_thread()
+
+
+def locked(method):
+    @functools.wraps(method)
+    def run(*args):
+        with BOOK_LOCK:
+            return method(*args)
+    return run
+
+
 def screen(text):
     """Redraw one line in place. Terminal only, not the log."""
+    if not in_front():
+        return
     out = getattr(sys.stdout, "stream", sys.stdout)
     out.write(f"\r\033[K{text}")
     out.flush()
 
 
 def session_day(moment):
-    """The trading day an order placed now belongs to (holidays are not known)."""
+    """The trading day an order placed now belongs to."""
     day = moment.date()
     if moment.time() >= CLOSE_AT:
         day += timedelta(days=1)
-    while day.weekday() >= 5:
+    while not trading_day(day):
         day += timedelta(days=1)
     return day.isoformat()
 
@@ -81,6 +103,8 @@ class Broker:
     def fill(self, order, price):
         order.update(status="COMPLETE", filled_quantity=order["quantity"], average_price=price,
                      filled_at=now().isoformat())
+        if not in_front():
+            return
         screen("")
         print(f"📝 PAPER {order['order_id']}: {order['transaction_type']} {order['quantity']} "
               f"{order['tradingsymbol']} filled @ ₹{price}")
@@ -101,6 +125,7 @@ class Broker:
         elif last <= order["price"] if buy else last >= order["price"]:
             self.fill(order, (min if buy else max)(order["price"], last))
 
+    @locked
     def sync(self):
         """Apply prices, day expiry and MIS square-off to the book."""
         book = self.load()
@@ -118,7 +143,8 @@ class Broker:
                 order = self.new(book, exchange=exchange, tradingsymbol=symbol, product=product,
                                  transaction_type="SELL" if p["qty"] > 0 else "BUY",
                                  quantity=abs(p["qty"]), order_type="MARKET")
-                print("\n⏰ MIS square-off (paper).")
+                if in_front():
+                    print("\n⏰ MIS square-off (paper).")
                 self.fill(order, self.price(order))
         self.save(book)
         return book
@@ -132,6 +158,7 @@ class Broker:
         book.append(order)
         return order
 
+    @locked
     def place(self, args):
         o = options(args)
         book = self.sync()
@@ -149,6 +176,7 @@ class Broker:
         self.save(book)
         return {"order_id": order["order_id"]}
 
+    @locked
     def change(self, action, args):
         o = options(args)
         book = self.sync()
@@ -161,6 +189,8 @@ class Broker:
             for field, kind in (("quantity", int), ("price", float), ("trigger_price", float)):
                 if field in o:
                     order[field] = kind(o[field])
+            if "order_type" in o:
+                order["order_type"] = o["order_type"]
         self.save(book)
         return {"order_id": order["order_id"]}
 
@@ -185,6 +215,7 @@ class Broker:
             p["qty"] += qty
         return out
 
+    @locked
     def positions(self):
         net = []
         for (exchange, symbol, product), p in self.holdings(self.sync()).items():
@@ -195,6 +226,7 @@ class Broker:
                             pnl=round(p["booked"] + (last - p["avg"]) * p["qty"], 2)))
         return {"net": net}
 
+    @locked
     def get(self, order_id):
         order = self.find(self.sync(), order_id)
         if order["status"] not in PENDING:
@@ -216,12 +248,19 @@ class Broker:
                     money(p["last_price"]), money(p["pnl"], True)]
                    for p in self.positions()["net"]])
             return
+        sides = {"BUY": "green", "SELL": "red"}
+        states = {"COMPLETE": "green", "REJECTED": "bold red", "CANCELLED": "dim",
+                  "OPEN": "yellow", "TRIGGER PENDING": "magenta"}
+
+        def paint(value, colours):
+            return f"[{colours.get(value, 'white')}]{value}[/]"
+
         orders = [self.find(self.sync(), order_id)] if what == "get" else self.sync()
         if what == "trades":
             orders = [o for o in orders if o["status"] == "COMPLETE"]
         table(f"📝 Paper {'trades' if what == 'trades' else 'orders'}",
               ["ID", "Time", "Symbol", "Side", "Type", ">Qty", ">Price", ">Trigger", ">Filled @",
                "Status"],
-              [[o["order_id"], o["order_timestamp"], o["tradingsymbol"], o["transaction_type"],
-                o["order_type"], str(o["quantity"]), money(o["price"]), money(o["trigger_price"]),
-                money(o["average_price"]), o["status"]] for o in orders])
+              [[o["order_id"], o["order_timestamp"], o["tradingsymbol"],
+                paint(o["transaction_type"], sides), o["order_type"], str(o["quantity"]), money(o["price"]), money(o["trigger_price"]),
+                money(o["average_price"]), paint(o["status"], states)] for o in orders])

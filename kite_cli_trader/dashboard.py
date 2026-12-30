@@ -16,7 +16,8 @@ def funds(kite):
 def book(title, items):
     rows, total = [], 0
     for r in items:
-        qty, avg, pnl = r["quantity"], r.get("average_price") or 0, r.get("pnl") or 0
+        qty = r["quantity"] + (r.get("t1_quantity") or 0)  # holdings bought yesterday
+        avg, pnl = r.get("average_price") or 0, r.get("pnl") or 0
         invested = abs(avg * qty)
         total += pnl
         rows.append([r["tradingsymbol"], r["exchange"], str(qty), money(avg),
@@ -56,6 +57,8 @@ def order_table(orders, title="📝 Today's orders"):
     for i, o in enumerate(orders, 1):
         colour = colours.get(o["status"], "yellow")
         rows.append([str(i), o["tradingsymbol"], o["transaction_type"],
-                     f"[{colour}]{o['status']}[/]", str(o["quantity"]), money(o["price"]),
+                     f"[{colour}]{o['status']}[/]", str(o["quantity"]),
+                     f"trg {money(o['trigger_price'])}"  # SL-M has a trigger, no price
+                     if not o["price"] and o.get("trigger_price") else money(o["price"]),
                      o["order_id"]])
     table(title, [">No", "Symbol", "Side", "Status", ">Qty", ">Price", "Order ID"], rows)

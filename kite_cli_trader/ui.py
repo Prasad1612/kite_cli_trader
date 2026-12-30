@@ -3,12 +3,15 @@ import sys
 from datetime import datetime
 
 from rich import box
+from rich.padding import Padding
 from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
+from rich.text import Text
 
 console = Console()
+GAP = 2  # blank columns to the left of tables
 hold = False  # True when the last action left a result on screen to read
 mouse = True  # set from MOUSE in main.py
 live = True  # False with --paper; colours the selection bar and box
@@ -60,9 +63,39 @@ def choose(title, labels, back="Back"):
         print("❌ Invalid choice.")
 
 
-def menu(title, sections, live, back="Back"):
+def numbers(text, count):
+    """"1,3" or "all" -> zero-based indexes."""
+    text = text.strip().lower()
+    if text == "all":
+        return list(range(count))
+    picked = sorted({int(n) - 1 for n in text.split(",") if n.strip()})
+    if not all(0 <= i < count for i in picked):
+        raise ValueError("no such number")
+    return picked
+
+
+def multi(title, labels):
+    """Tick several rows by mouse, or type 1,3 / all. Empty = back."""
+    if interactive():
+        from . import panel
+
+        rows = [f"{i:>2}  {label}" for i, label in enumerate(labels, 1)]
+        buttons = [("Use ticked", None, "button"), ("Select all", "all", "button"),
+                   ("Back", "", "button")]
+        return numbers(panel.show(title, "No  Name", rows, buttons, mouse), len(labels))
+    print(f"\n{title}")
+    for i, label in enumerate(labels, 1):
+        print(f"{i}. {label}")
+    return numbers(input("Numbers (1,3 or all, Enter = back): "), len(labels))
+
+
+chosen_before = {}  # menu title -> row picked last, highlighted when it opens again
+
+
+def menu(title, sections, live, back="Back", hotkeys=None):
     """sections: [(heading, [(icon, label, hint, action)])]. Returns an action, or None for back."""
     global last
+    show_notes()
     if interactive():
         from .selector import select
 
@@ -72,9 +105,14 @@ def menu(title, sections, live, back="Back"):
                 for heading, items in sections]
         footer = (("class:live", "🔴 LIVE: orders are real") if live
                   else ("class:paper", "🧪 PAPER: nothing is sent"))
-        chosen = select(title, rows, back=back, footer=footer, mouse=mouse, live=live)
+        chosen = select(title, rows, back=back, footer=footer, mouse=mouse, live=live,
+                        hotkeys=hotkeys, start=chosen_before.get(title, 0))
+        if callable(chosen):  # a hotkey
+            last = "🚨 Kill switch"
+            return chosen
         if chosen is None:
             return None
+        chosen_before[title] = chosen
         last = f"{flat[chosen][0]} {flat[chosen][1]}"
         return flat[chosen][3]
     grid = Table.grid(padding=(0, 2))
@@ -102,12 +140,22 @@ def menu(title, sections, live, back="Back"):
                         border_style=colour, box=box.ROUNDED, padding=(1, 3), expand=False))
     while True:
         choice = input("👉 Choose a number: ").strip()
+        if choice.lower() in (hotkeys or {}):
+            last = "🚨 Kill switch"
+            return hotkeys[choice.lower()]
         if choice == "0":
             return None
         if choice.isdigit() and 0 < int(choice) <= len(actions):
             last = names[int(choice) - 1]
             return actions[int(choice) - 1]
         console.print("[red]❌ Invalid choice.[/]")
+
+
+def show_notes():
+    """What the background watcher did since the last menu."""
+    from . import background  # here, because it imports modules that import this one
+
+    background.flush()
 
 
 def table(title, columns, rows):
@@ -123,11 +171,28 @@ def table(title, columns, rows):
     for row in rows:
         out.add_row(*row)
     console.print()
-    console.print(out)
+    console.print(Padding(out, (0, 0, 0, GAP), expand=False))
 
 
 def text(value):
     return escape(str(value))
+
+
+def rr_bar(entry, stop, target, last=None, width=8):
+    """Risk:reward as a tiny bar: red from stop-loss to entry, green from entry to target.
+    The dot is the last price; without one it marks the entry."""
+    risk, reward = abs(entry - stop), abs(target - entry)
+    if not risk or not reward:
+        return Text("-", style="dim")
+    share = risk / (risk + reward)
+    red = min(width - 1, max(1, round(share * width)))
+    at = share if last is None else (last - stop) / (target - stop)
+    dot = min(width - 1, max(0, int(at * width)))
+    bar = Text(f"1:{reward / risk:.1f} ", style="bold")
+    for i in range(width):
+        colour = "red" if i < red else "green"
+        bar.append("●" if i == dot else "━", style="bold white" if i == dot else colour)
+    return bar
 
 
 def money(value, signed=False):
