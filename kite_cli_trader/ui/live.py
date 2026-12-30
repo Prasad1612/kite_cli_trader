@@ -28,6 +28,10 @@ STATE = {"placing": ("SENDING", "yellow"), "entry": ("WAIT FILL", "bold yellow")
          "manual": ("CHECK KITE", "bold white on red")}
 
 
+KEYS = ("  [bold white on red] K [/] kill switch    "
+        "[bold black on white] Q [/] stop watching")
+
+
 def colour_of(line):
     """Colour for one activity line."""
     for marks, style in ((("!!!", "❌", "🛑 LOSS", "⛔"), "bold red"),
@@ -53,7 +57,7 @@ def running_pnl(engine, t):
     if "pnl" in t:
         return t["pnl"]
     last = engine.prices.get(t["plan"]["symbol"])
-    if t["state"] not in ("open", "closing") or last is None:
+    if t["state"] not in ("open", "closing") or last is None or t.get("price") is None:
         return None
     return (last - t["price"]) * t["qty"] * (1 if t["plan"]["side"] == "BUY" else -1)
 
@@ -113,8 +117,8 @@ COLUMNS = {  # name: (justify, cell)
     "LTP": ("right", lambda r: price(r["last"])),
     "SL": ("right", lambda r: Text(price(r["plan"]["trigger"]), style="red")),
     "Target": ("right", lambda r: Text(price(r["plan"]["target"]), style="green")),
-    "Risk:Reward": ("left", lambda r: ui.rr_bar(r["entry"], r["plan"]["trigger"],
-                                                r["plan"]["target"], r["last"])),
+    "Risk:Reward": ("left", lambda r: Text("-", style="dim") if r["entry"] is None else
+                    ui.rr_bar(r["entry"], r["plan"]["trigger"], r["plan"]["target"], r["last"])),
     "P&L ₹": ("right", lambda r: signed(r["pnl"])),
     "SL / TGT": ("left", lambda r: r["exits"]),
     "Status": ("left", lambda r: r["status"]),
@@ -217,8 +221,9 @@ class Capture:
 
 
 class Screen:
-    def __init__(self, engines):
+    def __init__(self, engines, key_line=KEYS):
         self.engines, self.events = engines, deque(maxlen=200)
+        self.key_line = key_line
         self.size = None
         self.saved = sys.stdout
         # past the log and phone-alert copies, so redraws reach neither
@@ -232,8 +237,7 @@ class Screen:
         top = Panel(header(self.engines), title=f"[bold cyan]🤖 {title}[/]",
                     subtitle=f"[dim]updated {datetime.now():%H:%M:%S}[/]", border_style="cyan")
         middle = board(self.engines, console)
-        keys_line = Text.from_markup("  [bold white on red] K [/] kill switch    "
-                                     "[bold black on white] Q [/] stop watching")
+        keys_line = Text.from_markup(self.key_line)
         keys_line.no_wrap, keys_line.overflow = True, "ellipsis"
         used = sum(len(console.render_lines(part, console.options)) for part in (top, middle))
         room = max(1, height - used - 3)  # two borders and the key line

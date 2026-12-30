@@ -158,6 +158,10 @@ folder; make it yourself when you use file input.
 
 Y/N questions are typed. No Enter is needed for `M`, `K` or `Q` while watching.
 
+## Screen demo
+
+`python demo_screens.py` shows every screen with made-up data. No login, no orders.
+
 ## Manual orders
 
 One entry order, then a stop-loss and a target. When one exit fills, the other is cancelled.
@@ -165,6 +169,9 @@ One entry order, then a stop-loss and a target. When one exit fills, the other i
 1. **Manual Order > Place order**, then pick the input: code, CSV/Excel or Google Sheets.
 2. Check the summary (margin, profit, loss, risk:reward, charges) and answer Y.
 3. The program waits for the fill, places the stop-loss, then the target.
+
+In a terminal, the wait and the monitoring use the same live board as Auto Trader: M = modify,
+K = kill switch, Ctrl+C = stop watching.
 
 A new order is refused if that symbol already has an open position or a waiting order. If the same
 order already filled today, you are asked again. In live mode it is also refused when the margin is
@@ -459,7 +466,12 @@ Run these once, and again after `kite upgrade` if you saved the script to a file
 | `CHARGES` | `True` | on |
 | `MOUSE` | `True` | on |
 
-Charges are Kite's estimate. DP charges on delivery sells are not included.
+Charges are Kite's estimate, with two Zerodha rules added:
+
+- A CNC buy and sell of the same stock on the same day is charged as intraday.
+- A CNC sale from your demat account adds the DP charge (₹15.34 per stock per day, `DP_CHARGE` in `market/charges.py`).
+
+Kite's order window shows one order only and no DP charge, so it differs from the whole-trade figure.
 
 ### Files
 
@@ -561,6 +573,7 @@ kite_cli_trader/
   ui/
     menus.py                all menus
     live.py                 Auto Trader / tracking screen
+    manual.py               the same screen for one manual trade
     common.py               tables, colours, menu helpers
     selector.py, panel.py   clickable menus and checklists
     prompts.py, keys.py     questions, single key presses

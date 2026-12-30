@@ -22,8 +22,14 @@ def print_summary(exchange, product, side, symbol, quantity, price, kind,
     print(f"📉 Max Loss      : {basics.RED} ₹{loss:.2f} ({percent(loss):.2f}%) {basics.RESET}")
     print(f"\n⚖️  Risk:Reward   : {profit / loss:.2f} : 1")
     if costs:
-        win, lose = profit - costs[0], loss + costs[1]
-        print(f"\n🧮 Charges       : ₹{costs[0]:.2f} at target | ₹{costs[1]:.2f} at stop-loss")
+        at_target, at_stop = costs["same_day"]
+        win, lose = profit - at_target, loss + at_stop
+        label = "Intraday" if product != "CNC" else "Same day"
+        print(f"\n🧮 Entry order   : ₹{costs['entry']:.2f} (this one order only)")
+        print(f"🧮 {label:<13} : ₹{at_target:.2f} at target | ₹{at_stop:.2f} at stop-loss")
+        if costs["later"]:
+            print(f"🧮 Later day     : ₹{costs['later'][0]:.2f} at target | "
+                  f"₹{costs['later'][1]:.2f} at stop-loss (delivery, with DP charge)")
         print(f"📈 Net Profit    : {basics.GREEN if win > 0 else basics.RED} ₹{win:.2f} ({percent(win):.2f}%) {basics.RESET}")
         print(f"📉 Net Loss      : {basics.RED} ₹{lose:.2f} ({percent(lose):.2f}%) {basics.RESET}")
         print(f"⚖️  Net R:R       : {win / lose:.2f} : 1")

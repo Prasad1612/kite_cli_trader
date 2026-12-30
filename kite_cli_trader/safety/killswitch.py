@@ -177,10 +177,7 @@ def record_results(kite, sent, closing):
             value = sum(o["average_price"] * o["filled_quantity"] for o in legs)
             pnl = (value - t["price"] * (done + take)) * sign
             if kite.charges and legs:
-                entry = dict(order, order_id=None, order_type="LIMIT", transaction_type=plan["side"])
-                totals = charges.fetch(kite, [charges.leg(entry, t["price"], done + take),
-                                              *map(charges.leg, legs)])
-                pnl -= sum(totals or [])
+                pnl -= charges.trade(kite, plan["side"], t["price"], done + take, legs) or 0
             limits.record(kite, t["entry_id"], pnl)
             print(f"🧾 {plan['symbol']} ₹{pnl:+.2f} added to the loss limits.")
 

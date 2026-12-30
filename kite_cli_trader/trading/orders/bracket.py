@@ -3,7 +3,7 @@ import json
 from . import basics, editing, monitoring, summary
 from ...market import charges, instruments
 from ...safety import killswitch, limits
-from ...ui import common as ui, keys
+from ...ui import common as ui, keys  # noqa: F401 (tests patch keys.wait here)
 from ...core.kite import KiteError, flags
 
 
@@ -40,6 +40,19 @@ def place_exits(kite, filled, target, trigger, limit, sl_type):
     monitoring.monitor(kite, ids["target"], ids["stop-loss"], filled.get("average_price"))
 
 
+def draw_entry(kite, view, order, plan):
+    """Put the waiting entry on the live board."""
+    exchange, symbol = order.get("exchange"), order.get("tradingsymbol")
+    if not exchange:
+        return
+    try:
+        last = basics.ltp(kite, exchange, symbol)
+    except KiteError:
+        last = None
+    view.show("entry", symbol, order["transaction_type"], order["quantity"],
+              order.get("price") or last, plan["target"], plan["trigger"], last)
+
+
 def wait_for_entry(kite, order_id, plan=None):
     """Return the order once nothing more can fill, or None if there is nothing to protect.
     `plan` (target, trigger, limit, sl_type) can be edited while waiting."""
@@ -47,6 +60,9 @@ def wait_for_entry(kite, order_id, plan=None):
     print(f"⌛ Waiting for entry {order_id}. Ctrl+C stops waiting; the order stays live.")
     print("⌨️   M = modify / cancel entry | K = kill switch" if plan else "")
     seen, closed, killed = 0, set(), False
+    from ...ui import manual  # here, because the screen imports modules that import this one
+
+    view = manual.View(kite)
     try:
         while True:
             order = basics.poll(kite, order_id)
@@ -55,13 +71,21 @@ def wait_for_entry(kite, order_id, plan=None):
             if order["filled_quantity"] > seen:
                 seen = order["filled_quantity"]
                 print(f"!!! Partly filled ({seen}). No exits until the entry completes or is cancelled.")
-            pressed = keys.wait(basics.POLL_SECONDS)
-            result = editing.key_menu(kite, pressed, lambda: editing.modify_entry(kite, order_id, plan))
-            if result is not None:
-                closed, killed = closed | result, True
+            if plan:
+                draw_entry(kite, view, order, plan)
+            pressed = view.wait(basics.POLL_SECONDS)
+            if pressed in ("m", "k"):
+                with view.paused():
+                    result = editing.key_menu(
+                        kite, pressed, lambda: editing.modify_entry(kite, order_id, plan))
+                if result is not None:
+                    closed, killed = closed | result, True
     except KeyboardInterrupt:
+        view.close()
         print("\nStopped. NO stop-loss or target exists. Use Track entry order to resume.")
         return None
+    finally:
+        view.close()
     if order["filled_quantity"] == 0:
         print(f"Entry {order['status']}: {order.get('status_message') or ''}")
         return None

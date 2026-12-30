@@ -182,11 +182,7 @@ class ClosingMixin:
         sign = 1 if t["plan"]["side"] == "BUY" else -1
         pnl = (value - t["price"] * t["qty"]) * sign
         if self.kite.charges:
-            entry = dict(found[0], order_id=None, order_type="LIMIT",
-                         transaction_type=t["plan"]["side"])
-            totals = charges.fetch(self.kite, [charges.leg(entry, t["price"], t["qty"]),
-                                               *map(charges.leg, found)])
-            pnl -= sum(totals or [])
+            pnl -= charges.trade(self.kite, t["plan"]["side"], t["price"], t["qty"], found) or 0
         self.record(t, pnl)
 
     def record(self, t, pnl):

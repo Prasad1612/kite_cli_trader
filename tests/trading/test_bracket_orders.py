@@ -1,6 +1,7 @@
 """Manual Order: plan checks, entry, stop-loss and target."""
 import pytest
 
+from kite_cli_trader.market import charges
 from kite_cli_trader.safety import killswitch
 from kite_cli_trader.trading.orders import basics, bracket, editing, monitoring
 from kite_cli_trader.ui import common as ui, keys
@@ -223,3 +224,14 @@ def test_track_entry_places_nothing_for_a_closed_position(fake, live, monkeypatc
     monkeypatch.setattr("builtins.input", lambda *a: next(replies))
     bracket.track_entry(live, "1")
     assert not fake.sent() and "already closed" in capsys.readouterr().out
+
+
+def test_cnc_same_day_is_intraday_and_a_later_sell_pays_dp():
+    def one(side, day, product="CNC"):
+        return dict(exchange="NSE", tradingsymbol="IDEA", transaction_type=side,
+                    product=product, quantity=1, day=day)
+
+    parts, dp = charges.split_cnc([one("BUY", "d1"), one("SELL", "d1")])
+    assert [o["product"] for _, o in parts] == ["MIS", "MIS"] and dp == [0, 0]
+    parts, dp = charges.split_cnc([one("BUY", "d1"), one("SELL", "d2")])
+    assert [o["product"] for _, o in parts] == ["CNC", "CNC"] and dp == [0, charges.DP_CHARGE]
