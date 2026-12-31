@@ -46,6 +46,13 @@ def startup_check(kite):
 def apply_rules():
     try:
         rules = config.load()
+        where = os.path.abspath(config.FILE)
+        if not os.path.exists(config.FILE):  # never overwrites your file
+            config.save({})
+            print(f"🆕 config.yaml was not found, so it was created: {where}")
+            print("⚠️  Loss limits are OFF. To change any rule, edit this file, save and restart.")
+        else:
+            print(f"⚙️  Rules read from {where}. To change them, edit, save and restart.")
     except (OSError, ValueError) as e:
         raise SystemExit(f"!!! {e}\nNothing was started. Correct the file and run again.")
     circuit.SAFE_ZONE_PERCENT = rules["safe_zone_percent"]

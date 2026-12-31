@@ -1,5 +1,6 @@
 import pytest
 
+from kite_cli_trader import app
 from kite_cli_trader.core import config
 
 
@@ -22,3 +23,12 @@ def test_old_settings_are_copied_and_unquoted_time_works():
     assert config.load()["max_trades"] == 2
     open("config.yaml", "w").write("last_entry: 14:30")
     assert config.load()["last_entry"] == "14:30"
+
+
+def test_missing_file_is_created_once_and_never_overwritten(capsys):
+    app.apply_rules()
+    assert "was created" in capsys.readouterr().out
+    config.save({"max_trades": 1})
+    app.apply_rules()
+    assert config.load()["max_trades"] == 1
+    assert "was created" not in capsys.readouterr().out
