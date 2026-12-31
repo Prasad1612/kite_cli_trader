@@ -4,6 +4,7 @@
 import os
 
 from . import common as ui
+from ..safety import circuit
 
 
 class Cancel(Exception):
@@ -41,6 +42,7 @@ def whole(label, default, low=0, high=None):
 
 def change(kite, *args, warning=None):
     """Preview with the CLI's dry run, then confirm before sending."""
+    circuit.check_command(kite, args)
     if kite.paper and args[0] == "orders":
         if yes("Apply to the PAPER account?"):
             result = kite.write(*args)

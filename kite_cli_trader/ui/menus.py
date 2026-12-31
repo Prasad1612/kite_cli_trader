@@ -6,7 +6,7 @@ import shlex
 
 from . import common as ui
 from ..features import alerts, commands, dashboard, sheets, watchlists
-from ..safety import killswitch, limits, notify
+from ..safety import circuit, killswitch, limits, notify
 from ..trading import recover
 from ..trading.auto import setup
 from ..trading.orders import basics, bracket, monitoring
@@ -161,6 +161,8 @@ def any_command(kite):
             return
         if not yes(kite.warning + "This sends a LIVE change. Continue?"):
             return
+    if confirm:
+        circuit.check_command(kite, args)
     with kite.real_account(confirm):
         kite.show(*args)
 

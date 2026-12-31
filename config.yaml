@@ -1,0 +1,41 @@
+# Trading rules. Change the value after ":" and save, then restart the program.
+
+# --- Auto Trader entry ---
+near_percent: 0.2          # place the entry when price is this % close to entry_price
+cancel_percent: 1.0        # cancel an unfilled entry if price moves this % away
+entry_minutes: 10          # cancel an unfilled entry after this many minutes
+max_trades: 3              # filled trades per day
+max_open_trades: 3         # trades together, in "together" mode
+last_entry: "15:00"        # no new entry from this time
+square_off: "15:12"        # MIS trades are closed at this time
+check_seconds: 5           # how often Auto Trader checks prices
+
+# --- Safety (all orders) ---
+safe_zone_percent: 0.5     # new orders stay this % inside upper and lower circuit
+gap_exit_percent: 1.0      # price this % past the SL limit: exit at market
+poll_seconds: 3            # how often a waiting manual order is checked
+audit_seconds: 30          # how often SL / target quantity is checked
+
+# --- Loss limits (on: true or false, type: amount or percent) ---
+trade_loss_on: false
+trade_loss_type: amount
+trade_loss_limit: 0        # rupees
+trade_loss_percent: 0      # % of trade amount
+
+daily_loss_on: false
+daily_loss_type: amount
+daily_loss_limit: 0
+daily_loss_percent: 0      # % of capital
+
+weekly_loss_on: false
+weekly_loss_type: amount
+weekly_loss_limit: 0
+weekly_loss_percent: 0
+
+monthly_loss_on: false
+monthly_loss_type: amount
+monthly_loss_limit: 0
+monthly_loss_percent: 0
+
+capital_source: margin     # margin (day's starting margin) or fixed
+capital_amount: 0          # used when capital_source is fixed

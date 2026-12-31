@@ -1,3 +1,4 @@
+PyYAML
 rich
 prompt_toolkit
 # Only for the Google Sheets option

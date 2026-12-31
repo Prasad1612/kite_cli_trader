@@ -268,25 +268,9 @@ list have priority. In live mode you type `START` once; **after that, entries ne
 Only one Auto Trader can run per folder for each mode (live or paper). The program must stay running: nothing is placed or
 closed while it is stopped or the computer sleeps.
 
-### `auto_settings.json`
+### `config.yaml`
 
-Create it in the run folder to change any of these:
-
-| Key | Default | Meaning |
-|---|---|---|
-| `check_seconds` | `5` | how often prices and orders are checked |
-| `near_percent` | `0.20` | place the entry when LTP is this close |
-| `cancel_percent` | `1.0` | cancel an unfilled entry this far away |
-| `entry_minutes` | `10` | cancel an unfilled entry after this long |
-| `max_trades` | `3` | filled trades per day |
-| `last_entry` | `"15:00"` | no new entry from this time |
-| `square_off` | `"15:12"` | MIS close time |
-
-Example: `{"near_percent": 0.1, "max_trades": 2}`. The **Loss limits** menu saves to the same file.
-
-## Safety features
-
-These work only **while the program is running**.
+All trading rules, one per line with a comment. Edit, save and restart. A misspelled name or wrong value stops the start. The **Loss limits** menu writes to the same file. Run the program from the folder that holds it.
 
 ### Kill switch
 
@@ -490,7 +474,7 @@ Kite's order window shows one order only and no DP charge, so it differs from th
 | `Output/Bracket/` | Manual Order trades, for restart |
 | `Output/Paper/` | paper account |
 | `Output/Market/`, `Output/Completions/` | saved market data and completion scripts |
-| `auto_settings.json` | Auto Trader and loss limit settings |
+| `config.yaml` | Auto Trader and loss limit settings |
 | `order.json` | code input for the `kite-cli-trader` command |
 | `holidays.txt` | extra holidays, one `YYYY-MM-DD` per line |
 | `credentials/` | Google key and Telegram token |
@@ -607,3 +591,17 @@ your screen are not covered.
 ## License
 
 MIT
+
+## Circuit limit and freeze quantity guard
+
+Before sending, the program reads the circuit limits, market depth and freeze quantity
+from Kite (`kite_cli_trader/safety/circuit.py`). A failed check prints **ORDER NOT SENT**
+with the reason.
+
+- New entries: entry, target, stop-loss and last price must be at least 0.5%
+  (`SAFE_ZONE_PERCENT`) inside both circuits, the stock must have buyers and sellers,
+  and the quantity must not exceed the freeze quantity. If any of this cannot be read,
+  nothing is sent.
+- Stop-loss and target of a filled position: held back only if outside the real circuits.
+- Cancels and market closes (kill switch, square-off) are never blocked.
+- Not covered: `kite tui`, baskets, and alert-to-order (ATO) alerts.

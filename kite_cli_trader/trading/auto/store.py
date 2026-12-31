@@ -1,24 +1,14 @@
-"""Settings, the saved day and the lock that allows only one Auto Trader."""
+"""The saved day and the lock that allows only one Auto Trader."""
 import json
 import os
 import threading
 import time
 from datetime import datetime, time as clock
 from ..orders import basics
+from ...core import config
 
 
-SETTINGS = dict(check_seconds=5,       # how often prices and orders are checked
-                near_percent=0.20,     # place the entry when LTP is this close to entry_price
-                cancel_percent=1.0,    # cancel an unfilled entry if LTP moves this far away
-                entry_minutes=10,      # cancel an unfilled entry after this long
-                max_trades=3,          # filled trades per day
-                last_entry="15:00",    # no new entries from this time
-                square_off="15:12",    # MIS trades are closed by the program
-                trade_loss_on=False,                          # loss limits are set from the
-                daily_loss_on=False, daily_loss_limit=0,
-                weekly_loss_on=False, weekly_loss_limit=0,    # "Loss limits" menu
-                monthly_loss_on=False, monthly_loss_limit=0)
-SETTINGS_FILE = "auto_settings.json"
+SETTINGS = config.DEFAULTS
 ACTIVE = ("placing", "entry", "open", "closing")
 
 
@@ -35,11 +25,7 @@ def say(message):
 
 
 def settings():
-    values = dict(SETTINGS)
-    if os.path.exists(SETTINGS_FILE):
-        with open(SETTINGS_FILE, encoding="utf-8-sig") as f:
-            values.update(json.load(f))
-    return values
+    return config.load()
 
 
 # ---------- saved day ----------

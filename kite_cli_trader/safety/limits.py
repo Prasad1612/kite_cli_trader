@@ -12,12 +12,12 @@ from datetime import datetime, timedelta, timezone
 
 from rich.panel import Panel
 
+from ..core import config
 from ..ui import common as ui
 from ..ui.prompts import ask
 
 IST = timezone(timedelta(hours=5, minutes=30))
 PERIODS = ("daily", "weekly", "monthly")
-SETTINGS_FILE = "auto_settings.json"
 
 
 def today():
@@ -140,7 +140,7 @@ def warnings(kite, risk=0.0, trade_amount=0.0):
     """Why a trade of your own would break a limit. Empty if it would not.
     Without a risk (an order with no stop-loss) only limits already used up are reported."""
     try:
-        cfg, found = load(SETTINGS_FILE), []
+        cfg, found = config.load(), []
         cap = trade_limit(cfg, trade_amount) if risk else None
         if cap is not None and risk > cap + 1e-9:
             found.append(f"This trade risks ₹{risk:,.2f}. The per trade limit is ₹{cap:,.2f} "
@@ -221,7 +221,7 @@ def choose_capital(cfg):
 
 def menu(kite):
     ui.hold = True
-    cfg = load(SETTINGS_FILE)
+    cfg = config.load()
     overview(kite, cfg)
     index = ui.choose("Change", ["Per trade", "Daily", "Weekly", "Monthly",
                                  "Capital for % limits", "Add a P&L amount by hand"])
@@ -236,7 +236,7 @@ def menu(kite):
         return
     if index == 4:
         if choose_capital(cfg):
-            write(SETTINGS_FILE, cfg)
+            config.save(cfg)
             print("✅ Capital saved. It applies when Auto Trader is next started.")
         return
     name = ("trade", *PERIODS)[index]
@@ -254,6 +254,6 @@ def menu(kite):
     if action < 2:
         cfg[f"{name}_loss_type"] = "percent" if action == 1 else "amount"
     cfg[f"{name}_loss_on"] = action < 2
-    write(SETTINGS_FILE, cfg)
+    config.save(cfg)
     print(f"✅ {title} loss limit {described(cfg, name) if action < 2 else 'off'}. "
           "It applies when Auto Trader is next started.")

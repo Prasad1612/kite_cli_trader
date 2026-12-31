@@ -2,7 +2,7 @@
 import json
 from . import basics, editing, monitoring, summary
 from ...market import charges, instruments
-from ...safety import killswitch, limits
+from ...safety import circuit, killswitch, limits
 from ...ui import common as ui, keys  # noqa: F401 (tests patch keys.wait here)
 from ...core.kite import KiteError, flags
 
@@ -23,6 +23,9 @@ def place_exits(kite, filled, target, trigger, limit, sl_type):
     ids = {}
     for name, order in (("stop-loss", stop), ("target", dict(base, order_type="LIMIT", price=target))):
         try:
+            circuit.check(kite, order["exchange"], order["tradingsymbol"],
+                          {"Price": order.get("price"), "Trigger": order.get("trigger_price")},
+                          exit_order=True)
             result = kite.write("orders", "place", *flags(**order))
         except KiteError as e:
             print(f"\n!!! {name.upper()} NOT CONFIRMED: {e}")
@@ -121,6 +124,9 @@ def track_entry(kite, order_id):
     basics.check_prices(order["transaction_type"], price, target, trigger, limit, sl_type)
     instruments.check(kite, order["exchange"], order["tradingsymbol"], target=target,
                       trigger=trigger, limit=limit)
+    circuit.check(kite, order["exchange"], order["tradingsymbol"],
+                  {"Target": target, "Stop-loss trigger": trigger, "Stop-loss limit": limit},
+                  exit_order=True)
     exit_side = "SELL" if order["transaction_type"] == "BUY" else "BUY"
     exits = [o for o in basics.waiting_for(kite, order["exchange"], order["tradingsymbol"])
              if o["transaction_type"] == exit_side and o.get("product") == order.get("product")]
@@ -173,7 +179,15 @@ def place_bracket(kite, plan, amo):
                       entry_price=price if kind == "LIMIT" else 0, target_price=target,
                       stop_loss_trigger=trigger, stop_loss_limit=limit if sl_type == "SL" else 0)
 
+    def guard():
+        circuit.check(kite, exchange, symbol,
+                      {"Entry": price if kind == "LIMIT" else 0, "Target": target,
+                       "Stop-loss trigger": trigger,
+                       "Stop-loss limit": limit if sl_type == "SL" else 0},
+                      quantity=quantity, entry=True)
+
     ui.hold = True  # everything from here on is worth reading
+    guard()
     positions = kite.read("portfolio", "positions")["net"]
     if any(p["tradingsymbol"] == symbol and p["exchange"] == exchange and p["quantity"]
            for p in positions):
@@ -224,6 +238,7 @@ def place_bracket(kite, plan, amo):
         return
     if basics.already_waiting(kite, exchange, symbol):  # may have been placed while you were reading
         return
+    guard()  # again: prices and circuits may have moved while you were reading
     try:
         result = kite.write("orders", "place", *flags(**order))
     except KiteError as e:

@@ -3,6 +3,7 @@ from datetime import date
 
 import pytest
 
+from kite_cli_trader.core import config
 from kite_cli_trader.safety import limits
 from kite_cli_trader.trading.auto import planfile, store, trader
 from kite_cli_trader.trading.orders import bracket
@@ -76,7 +77,7 @@ def test_menu_sets_percent(fake, live, monkeypatch):
     monkeypatch.setattr(ui, "choose", lambda *a, **k: next(picks))
     monkeypatch.setattr(limits, "ask", lambda *a, **k: "1.5")
     limits.menu(live)
-    assert limits.trade_limit(limits.load(limits.SETTINGS_FILE), 1000) == 15
+    assert limits.trade_limit(config.load(), 1000) == 15
 
 
 @pytest.mark.usefixtures("clock")
@@ -84,7 +85,7 @@ def test_menu_sets_percent(fake, live, monkeypatch):
 def test_manual_trade_over_limit_needs_a_click(fake, live, monkeypatch, pick, placed):
 
     live.charges = False
-    limits.write(limits.SETTINGS_FILE, dict(trade_loss_on=True, trade_loss_limit=1))
+    config.save(dict(trade_loss_on=True, trade_loss_limit=1))
     monkeypatch.setattr(ui, "choose", lambda *a, **k: pick)
     monkeypatch.setattr("builtins.input", lambda *a: "Y")  # typing Y alone is not enough
     monkeypatch.setattr(bracket, "wait_and_protect", lambda *a: None)
@@ -94,7 +95,7 @@ def test_manual_trade_over_limit_needs_a_click(fake, live, monkeypatch, pick, pl
 
 @pytest.mark.usefixtures("clock")
 def test_manual_warnings_include_open_and_lost(fake, live):
-    limits.write(limits.SETTINGS_FILE, dict(daily_loss_on=True, daily_loss_limit=5))
+    config.save(dict(daily_loss_on=True, daily_loss_limit=5))
     assert not limits.warnings(live, 2, 100)
     limits.record(live, "x", -4)
     assert "at risk" in limits.warnings(live, 2, 100)[0]

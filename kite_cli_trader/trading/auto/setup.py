@@ -44,12 +44,13 @@ def menu(kite):
                                                   for p in plans])
     if not picked:
         return
-    mode = ui.choose("Trading mode", ["One trade at a time", "Up to 3 trades together"])
+    together = store.settings()["max_open_trades"]
+    mode = ui.choose("Trading mode", ["One trade at a time", f"Up to {together} trades together"])
     if mode is None:
         return
     lock = store.only_one(kite)
     try:
-        engine = trader.Engine(kite, [plans[i] for i in picked], 1 if mode == 0 else 3)
+        engine = trader.Engine(kite, [plans[i] for i in picked], 1 if mode == 0 else together)
         limits.room(kite, engine.cfg, store.now().date())  # a wrong limit setting stops the start
         if engine.state["halted"]:
             print(f"⛔ Halted today: {engine.state['halted']}")

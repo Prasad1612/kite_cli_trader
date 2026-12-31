@@ -3,7 +3,7 @@ from datetime import datetime, time as clock
 from . import closing, restore, store
 from ...features import sheets
 from ...market import holidays, instruments
-from ...safety import killswitch, limits
+from ...safety import circuit, killswitch, limits
 from ...ui import live
 from ..orders import basics
 from ...core.kite import KiteError, flags
@@ -20,6 +20,7 @@ class Engine(restore.RestoreMixin, closing.ClosingMixin):
         self.audits = {}  # per trade: when its exit quantities are next checked
         self.prices = {}  # symbol -> last price seen, for the screen
         self.waiting_said = set()
+        self.unsafe_said = set()  # one big warning per plan, not one every cycle
         self.cfg = config or store.settings()
         self.state = self.read_state()
         for t in self.active():
@@ -75,6 +76,10 @@ class Engine(restore.RestoreMixin, closing.ClosingMixin):
     def place(self, plan, side, qty, kind, **extra):
         if kind in ("MARKET", "SL-M"):
             extra["market_protection"] = -1
+        if kind != "MARKET":  # closing at market is never blocked
+            circuit.check(self.kite, plan["exchange"], plan["symbol"],
+                          {"Price": extra.get("price"), "Trigger": extra.get("trigger_price")},
+                          exit_order=True)
         return self.kite.write("orders", "place", *flags(
             exchange=plan["exchange"], tradingsymbol=plan["symbol"], transaction_type=side,
             quantity=qty, product=plan["product"], order_type=kind, **extra))["order_id"]
@@ -191,6 +196,16 @@ class Engine(restore.RestoreMixin, closing.ClosingMixin):
         except ValueError as e:
             store.say(f"{plan['symbol']}: skipped. {e}")
             self.state["used"].append(plan["id"])
+            return
+        unsafe = circuit.problems(
+            self.kite, plan["exchange"], plan["symbol"],
+            {"Entry": plan["entry"], "Target": plan["target"], "Stop-loss trigger": plan["trigger"],
+             "Stop-loss limit": plan["limit"] if plan["sl_type"] == "SL" else 0},
+            quantity=plan["qty"], entry=True)
+        if unsafe:  # not marked as used: it is taken later if it becomes safe
+            if plan["id"] not in self.unsafe_said:
+                self.unsafe_said.add(plan["id"])
+                circuit.warn(plan["exchange"], plan["symbol"], unsafe)
             return
         if self.kite.live:
             query = sheets.margin_query(self.kite, dict(

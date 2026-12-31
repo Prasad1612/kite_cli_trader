@@ -2,7 +2,7 @@
 import math
 from . import basics
 from ...market import instruments
-from ...safety import killswitch
+from ...safety import circuit, killswitch
 from ...ui import common as ui
 from ...core.kite import KiteError, flags
 
@@ -26,6 +26,10 @@ def send_change(kite, order, action="modify", **changes):
     if order.get("exchange"):
         instruments.check(kite, order["exchange"], order["tradingsymbol"], changes.get("quantity"),
                           price=changes.get("price"), trigger=changes.get("trigger_price"))
+        if action != "cancel":  # cancelling is never blocked
+            circuit.check(kite, order["exchange"], order["tradingsymbol"],
+                          {"Price": changes.get("price"), "Trigger": changes.get("trigger_price")},
+                          quantity=changes.get("quantity"))
     now = basics.latest(kite, order["order_id"])  # it may have filled while you were typing
     if not basics.live_order(now):
         print(f"Too late: the order is already {now['status']}.")
@@ -46,6 +50,11 @@ def ask_plan(plan, entry, side):
         new["limit"] = new_price("Stop-loss limit", plan["limit"])
     basics.check_prices(side, entry, new["target"], new["trigger"], new["limit"], new["sl_type"])
     return new
+
+
+def levels(plan, entry=0):
+    return {"Entry": entry, "Target": plan["target"], "Stop-loss trigger": plan["trigger"],
+            "Stop-loss limit": plan["limit"] if plan["sl_type"] == "SL" else 0}
 
 
 def modify_entry(kite, order_id, plan):
@@ -72,11 +81,14 @@ def modify_entry(kite, order_id, plan):
             new = ask_plan(plan, price, side)
         instruments.check(kite, order["exchange"], symbol, target=new["target"],
                           trigger=new["trigger"], limit=new["limit"])
+        circuit.check(kite, order["exchange"], symbol, levels(new, price), entry=True)
         if send_change(kite, order, price=price):
             plan.update(new)
     elif choice.startswith("Change to MARKET"):
         last = basics.ltp(kite, order["exchange"], symbol)
         basics.check_prices(side, last, plan["target"], plan["trigger"], plan["limit"], plan["sl_type"])
+        circuit.check(kite, order["exchange"], symbol, levels(plan), entry=True,
+                      quantity=order["quantity"])
         send_change(kite, order, order_type="MARKET", market_protection=-1)
     elif choice == "Change quantity":
         text = input(f"✏️  Quantity [{order['quantity']}]: ").strip()
@@ -88,6 +100,7 @@ def modify_entry(kite, order_id, plan):
         new = ask_plan(plan, price, side)
         instruments.check(kite, order["exchange"], symbol, target=new["target"],
                           trigger=new["trigger"], limit=new["limit"])
+        circuit.check(kite, order["exchange"], symbol, levels(new))
         plan.update(new)
         print("✅ Saved. These are placed after the entry fills.")
     else:

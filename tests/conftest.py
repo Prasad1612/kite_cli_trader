@@ -23,6 +23,8 @@ class FakeKite:
         self.book = {}      # live order book
         self.calls = []     # every command, as a tuple without "kite" and "--json"
         self.fail = set()   # commands that fail, e.g. {("margins", "orders")}
+        self.circuits, self.freeze = (5.0, 20.0), 100000
+        self.depth = {side: [{"quantity": 100}] for side in ("buy", "sell")}
 
     def sent(self):
         """Commands that would have changed something at Kite."""
@@ -44,6 +46,14 @@ class FakeKite:
         head = args[:2]
         if head == ("market", "ltp"):
             return {args[2]: {"last_price": self.price}}
+        if head == ("market", "quote"):
+            lower, upper = self.circuits
+            return {args[2]: {"last_price": self.price, "lower_circuit_limit": lower,
+                              "upper_circuit_limit": upper, "depth": self.depth}}
+        if head == ("market", "resolve"):
+            exchange, symbol = args[2].split(":", 1)
+            return {"matches": [dict(exchange=exchange, tradingsymbol=symbol, tick_size=0.01,
+                                     lot_size=1, freeze_quantity=self.freeze)]}
         if head == ("portfolio", "positions"):
             return {"net": self.positions}
         if head == ("user", "margins"):

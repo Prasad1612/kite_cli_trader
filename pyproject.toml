@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kite-cli-trader"
-version = "0.0.1"
+version = "0.0.7"
 description = "Unofficial: bracket orders, dashboard, alerts and menus for Zerodha Kite, built on the official kite CLI."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -20,6 +20,7 @@ keywords = ["zerodha", "kite", "kite-cli", "kite-cli-trader", "trading", "bracke
 # https://github.com/zerodha/kite-cli#installation
 dependencies = [
   "rich>=13.0",
+  "PyYAML>=6.0",
   "prompt_toolkit>=3.0",
 ]
 

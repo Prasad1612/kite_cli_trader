@@ -3,10 +3,10 @@ import json
 import os
 import sys
 
-from .core import logs
+from .core import config, logs
 from .features import dashboard
 from .market import holidays
-from .safety import killswitch, notify
+from .safety import circuit, killswitch, notify
 from .trading import background, recover
 from .trading.orders import basics
 from .ui import common as ui, menus
@@ -43,6 +43,17 @@ def startup_check(kite):
               f"({p.get('product')}), {note}")
 
 
+def apply_rules():
+    try:
+        rules = config.load()
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"!!! {e}\nNothing was started. Correct the file and run again.")
+    circuit.SAFE_ZONE_PERCENT = rules["safe_zone_percent"]
+    basics.GAP_EXIT_PERCENT = rules["gap_exit_percent"]
+    basics.POLL_SECONDS = rules["poll_seconds"]
+    basics.AUDIT_SECONDS = rules["audit_seconds"]
+
+
 def run(order_data, press_enter=False, enable_logging=False, charges=True, mouse=True):
     options = set(sys.argv[1:])
     unknown = options - {"--paper", "--live", "--kill"}
@@ -64,6 +75,7 @@ def run(order_data, press_enter=False, enable_logging=False, charges=True, mouse
     try:
         if "--kill" in options:  # nothing may delay the kill switch
             menus.run(kite, killswitch.run)
+        apply_rules()  # after --kill: a wrong config.yaml must not delay the kill switch
         startup_check(kite)
         recover.run(kite, order_data)
         background.start(kite)
